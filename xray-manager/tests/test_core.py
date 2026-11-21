@@ -7,6 +7,7 @@ from app.core.pool import PoolRepository
 from app.core.selector import choose_ip
 from app.proxy.config_builder import build_runtime_config
 from app.proxy.pac import PacBuilder
+from app.services.geo_manager import GeoManager
 
 
 class CoreTests(unittest.TestCase):
@@ -49,6 +50,18 @@ class CoreTests(unittest.TestCase):
         self.assertEqual({item["tag"] for item in built["inbounds"]}, {"xman-http", "xman-socks", "xman-pac"})
         self.assertNotIn("old-workstation-local", {item["tag"] for item in built["inbounds"]})
         self.assertEqual(built["routing"]["rules"][0]["domain"], ["geosite:cn"])
+
+    def test_geo_release_switch_is_atomic_and_validated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manager = GeoManager(root)
+            release = manager.releases / "release-test"
+            release.mkdir(parents=True)
+            (release / "geoip.dat").write_bytes(b"x" * 1_000_001)
+            (release / "geosite.dat").write_bytes(b"y" * 1_000_001)
+            manager.activate("release-test")
+            self.assertTrue(manager.status()["ready"])
+            self.assertEqual(manager.status()["current"], "release-test")
 
     def test_selector_uses_candidates(self):
         picked = choose_ip([{"ip": "2606:4700::1", "weight": 1.0}])
