@@ -5,7 +5,7 @@ app:
   management_port: 8000
 
 proxy:
-  listen_host: 192.168.2.222
+  listen_host: 0.0.0.0
   http_port: 7890
   socks5_port: 7891
   pac_http_port: 7892
