@@ -60,7 +60,11 @@ def build_runtime_config(
         },
     ])
     config["inbounds"] = inbounds
-    config.setdefault("log", {})["loglevel"] = "warning"
+    log_config = config.get("log")
+    if not isinstance(log_config, dict):
+        log_config = {}
+    log_config["loglevel"] = "warning"
+    config["log"] = log_config
 
     tags = {item.get("tag") for item in config.get("outbounds", [])}
     if "direct" not in tags:
