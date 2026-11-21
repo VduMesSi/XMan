@@ -78,7 +78,7 @@ async function refresh(){
 }
 $("save").onclick=()=>{sessionStorage.setItem("xman-token",$("token").value);refresh();};
 $("clear").onclick=()=>{sessionStorage.removeItem("xman-token");$("token").value="";$("connection").textContent="认证已清除";};
-$("refresh").onclick=refresh;
+$("refresh").onclick=refresh;\n$("geoUpdate").onclick=async()=>{const b=$("geoUpdate");b.disabled=true;$("geoResult").textContent="正在下载并校验 GeoIP/GeoSite ...";try{$("geoResult").textContent=JSON.stringify(await api("/api/v1/geo/update",{method:"POST"}),null,2);await refresh();}catch(e){$("geoResult").textContent="更新失败："+e.message;}finally{b.disabled=false;}};
 document.querySelectorAll("[data-family]").forEach(button=>{
  button.onclick=async()=>{
   const family=button.dataset.family;button.disabled=true;
