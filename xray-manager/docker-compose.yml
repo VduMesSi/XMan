@@ -5,6 +5,7 @@ services:
     restart: unless-stopped
     environment:
       TZ: Asia/Taipei
+      XMAN_DEFAULT_FAMILY: ${XMAN_DEFAULT_FAMILY:-ipv60}
       XMAN_SETTINGS: /opt/xray-manager/config/settings.yaml
       XMAN_API_TOKEN: ${XMAN_API_TOKEN:?set XMAN_API_TOKEN in .env}
       XRAY_BIN: /usr/local/bin/xray
