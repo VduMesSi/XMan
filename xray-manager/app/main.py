@@ -19,7 +19,7 @@ from .core.runtime_state import RuntimeState
 from .core.selector import choose_ip
 from .proxy.pac import PacBuilder
 from .proxy.config_builder import build_runtime_config
-from .services.xray_process import XrayProcess
+from .services.xray_process import ProxyVerificationError, XrayProcess
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 log = logging.getLogger("xray-manager")
@@ -85,7 +85,12 @@ class Manager:
                     secret("http_user"), secret("http_password"),
                     secret("socks_user"), secret("socks_password"),
                 )
-                self.xray.apply(built)
+                try:
+                    self.xray.apply(built)
+                except ProxyVerificationError:
+                    self.pools.mark_result(family, ip, False)
+                    last_error = "proxy end-to-end verification failed"
+                    continue
                 self.state.set_active(family, ip, str(self.xray.config_path))
                 self.pools.mark_result(family, ip, True)
                 return {"ok": True, "family": family, "ip": ip, "xray": self.xray.status()}
