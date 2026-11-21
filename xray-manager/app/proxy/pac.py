@@ -10,7 +10,7 @@ PRIVATE_V4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "1
 
 
 class PacBuilder:
-    def __init__(self, geo_dir: Path | None = None, proxy_host: str | None = None, proxy_port: int = 7577):
+    def __init__(self, geo_dir: Path | None = None, proxy_host: str | None = None, proxy_port: int = 7578):
         self.geo_dir = Path(geo_dir or os.getenv("GEO_DIR", "/opt/xray-manager/geo"))
         self.proxy_host = proxy_host or os.getenv("NAS_LAN_HOST", "192.168.2.222")
         self.proxy_port = int(proxy_port)
