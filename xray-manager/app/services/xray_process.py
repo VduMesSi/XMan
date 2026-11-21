@@ -28,8 +28,10 @@ class XrayProcess:
         self.binary = binary or os.getenv("XRAY_BIN", "/usr/local/bin/xray")
         self.runtime_dir = Path(runtime_dir or os.getenv("XMAN_RUNTIME_DIR", "/opt/xray-manager/runtime"))
         self.config_path = self.runtime_dir / "config.json"
+        self.log_path = self.runtime_dir / "xray.log"
         self.verify_port = int(os.getenv("XMAN_VERIFY_PORT", "7892"))
         self.process: subprocess.Popen | None = None
+        self._log_handle = None
         self._lock = threading.RLock()
 
     def _run_test(self, candidate: Path) -> None:
@@ -51,18 +53,31 @@ class XrayProcess:
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait(timeout=5)
+        if self._log_handle is not None:
+            try:
+                self._log_handle.flush()
+                self._log_handle.close()
+            finally:
+                self._log_handle = None
 
     def _start(self) -> None:
-        self.process = subprocess.Popen(
-            [self.binary, "run", "-config", str(self.config_path)],
-            cwd=str(self.runtime_dir),
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        self._log_handle = self.log_path.open("ab", buffering=0)
+        try:
+            self.process = subprocess.Popen(
+                [self.binary, "run", "-config", str(self.config_path)],
+                cwd=str(self.runtime_dir),
+                stdout=self._log_handle, stderr=subprocess.STDOUT,
+            )
+        except Exception:
+            self._log_handle.close()
+            self._log_handle = None
+            raise
         time.sleep(1)
         if self.process.poll() is not None:
             code = self.process.returncode
             self.process = None
-            raise RuntimeError(f"Xray exited during startup (code={code})")
+            raise RuntimeError(f"Xray exited during startup (code={code}); inspect {self.log_path}")
 
     def _verify_proxy(self) -> bool:
         """Verify real proxied TLS/HTTP through the PAC-compatible local inbound."""
@@ -155,6 +170,7 @@ class XrayProcess:
             "running": proc is not None and proc.poll() is None,
             "pid": proc.pid if proc is not None and proc.poll() is None else None,
             "binary": self.binary,
+            "log_file": str(self.log_path),
         }
 
     def stop(self) -> None:
