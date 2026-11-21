@@ -10,8 +10,10 @@ access methods, and one shared active IPv6 exit IP.
 - Windows: authenticated SOCKS5 proxy `192.168.2.222:7579`.
 
 The PAC file server on TCP 7577 is separate from Xray and does not proxy traffic.
-The PAC uses the authenticated HTTP proxy on TCP 7578; restrict access to both
-services to trusted LAN devices and do not expose them to WAN networks.
+The PAC uses the authenticated HTTP proxy on TCP 7578; the Android PAC client must
+support HTTP proxy authentication (Basic). If its PAC implementation cannot provide
+credentials, this shared authenticated-inbound design will not work on that client.
+Restrict access to both services to trusted LAN devices and do not expose them to WAN networks.
 All three inbounds share one Xray process and the same active IPv6 exit IP.
 
 ## Routing
