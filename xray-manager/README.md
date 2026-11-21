@@ -42,7 +42,10 @@ the authoritative GeoIP/GeoSite routing for proxied traffic.
    container mounts it read-only and reads
    `ipv60/pool_state_ipv60.json` and `ipv6/pool_state_ipv6.json`. Feedback is
    written separately to `data/pool-feedback.json`.
-6. Use the dashboard/API Geo update action to download a matched `geoip.dat`\n   and `geosite.dat` pair with SHA256 verification. The active release is switched\n   atomically; two releases are retained for rollback. Optional PAC text sources\n   are `geo/geosite-cn.txt` and `geo/geoip-cn.txt`.
+6. Use the dashboard/API Geo update action to download a matched `geoip.dat`
+   and `geosite.dat` pair with SHA256 verification. The active release is switched
+   atomically; two releases are retained for rollback. Optional PAC text sources
+   are `geo/geosite-cn.txt` and `geo/geoip-cn.txt`.
 
 Copy `.env.example` to `.env` and replace its token and data path. Example private `.env`:
 
@@ -63,7 +66,8 @@ Open `http://192.168.2.222:8000/` for pool status and manual exit rotation. The 
 - `POST /api/v1/rotate/ipv60` or `/api/v1/rotate/ipv6`: weighted candidate
   selection, TCP/443 precheck, Xray config test, and apply with previous-config
   rollback.
-- `POST /api/v1/geo/update`: authenticated checksum-verified GeoIP/GeoSite update.\n- `GET /pac`: PAC file for LAN clients.
+- `POST /api/v1/geo/update`: authenticated checksum-verified GeoIP/GeoSite update.
+- `GET /pac`: PAC file for LAN clients.
 
 On container boot the service attempts to restore the last-known-good runtime
 configuration, or activates the configured default pool. Automatic exit rotation
