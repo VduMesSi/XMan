@@ -6,12 +6,12 @@ access methods, and one shared active IPv6 exit IP.
 ## Device access
 
 - Android: PAC URL `http://192.168.2.222:8000/pac`; PAC selects the PAC-only HTTP
-  inbound at `192.168.2.222:7892`.
-- iPad: authenticated HTTP proxy `192.168.2.222:7890` (HTTPS CONNECT).
-- Windows: authenticated SOCKS5 proxy `192.168.2.222:7891`.
+  inbound at `192.168.2.222:7577`.
+- iPad: authenticated HTTP proxy `192.168.2.222:7578` (HTTPS CONNECT).
+- Windows: authenticated SOCKS5 proxy `192.168.2.222:7579`.
 
 The PAC-only inbound has no proxy authentication because many system PAC clients
-cannot supply proxy credentials. Restrict TCP 7892 to the Android device's trusted
+cannot supply proxy credentials. Restrict TCP 7577 to the Android device's trusted
 LAN IP using the NAS/router firewall. Do not expose it to guest or WAN networks.
 All three inbounds share one Xray process and the same active IPv6 exit IP.
 
