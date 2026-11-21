@@ -45,7 +45,7 @@ the authoritative GeoIP/GeoSite routing for proxied traffic.
 6. Put Xray `geoip.dat` and `geosite.dat` in `geo/`. Optional PAC text
    sources are `geo/geosite-cn.txt` and `geo/geoip-cn.txt`.
 
-Example private `.env` (use generated secrets, not these literal placeholders):
+Copy `.env.example` to `.env` and replace its token and data path. Example private `.env`:
 
 ```dotenv
 XMAN_API_TOKEN=replace-with-a-long-random-token
