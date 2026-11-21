@@ -40,6 +40,7 @@ class Manager:
             "ipv6": Path(os.getenv("XRAY_BASE_CONFIG_IPV6", "/opt/xray-manager/config/base-outbound-ipv6.json")),
         }
         self._rotation_lock = threading.Lock()
+        self.health_fail = 0
 
     @staticmethod
     def _load_settings() -> dict[str, Any]:
@@ -80,19 +81,32 @@ class Manager:
             return False
 
     def health_check(self) -> bool:
+        running = self.xray.status()["running"]
         try:
             if self.xray.verify():
+                self.health_fail = 0
                 return True
         except Exception:
             log.exception("Xray local proxy health verification raised an error")
         if not self.wan_alive():
             log.warning("Proxy health check failed while WAN is unavailable; no IP feedback")
             return False
-        try:
-            if self.xray.start_existing():
-                return True
-        except Exception:
-            log.exception("Could not restart the last-known-good Xray config")
+
+        # A running proxy gets two failed probes before its exit is rotated.
+        if running:
+            self.health_fail += 1
+            if self.health_fail < 2:
+                log.warning("Proxy health probe failed once; waiting for confirmation")
+                return False
+        self.health_fail = 0
+
+        # If the process died, first try to restore the last committed config.
+        if not running:
+            try:
+                if self.xray.start_existing():
+                    return True
+            except Exception:
+                log.exception("Could not restart the last-known-good Xray config")
         active = self.state.get()
         family = active.get("active_family") or os.getenv("XMAN_DEFAULT_FAMILY", "ipv60")
         self.rotate(family)
