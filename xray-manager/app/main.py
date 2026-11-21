@@ -34,7 +34,11 @@ class Manager:
         self.settings = self._load_settings()
         self.pools = PoolRepository()
         self.state = RuntimeState()
-        self.xray = XrayProcess()
+        credentials = self.settings.get("credentials", {})
+        self.xray = XrayProcess(
+            verify_user=os.getenv("XMAN_HTTP_USER") or str(credentials.get("http_user", "")),
+            verify_password=os.getenv("XMAN_HTTP_PASSWORD") or str(credentials.get("http_password", "")),
+        )
         self.geo = GeoManager()
         self.base_config_paths = {
             "ipv60": Path(os.getenv("XRAY_BASE_CONFIG_IPV60", "/opt/xray-manager/config/base-outbound-ipv60.json")),
@@ -90,7 +94,7 @@ class Manager:
                 return True
         except LocalProxyError:
             local_inbound_error = True
-            log.exception("Xray local PAC inbound is unavailable")
+            log.exception("Xray local HTTP proxy inbound is unavailable")
         except Exception:
             log.exception("Xray proxy health verification raised an error")
         if not self.wan_alive():
