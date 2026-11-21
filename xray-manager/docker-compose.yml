@@ -9,7 +9,7 @@ services:
       XMAN_API_TOKEN: ${XMAN_API_TOKEN:?set XMAN_API_TOKEN in .env}
       XRAY_BIN: /usr/local/bin/xray
       XRAY_LOCATION_ASSET: /opt/xray-manager/geo
-      XRAY_BASE_CONFIG: /opt/xray-manager/config/base-outbound.json
+      XRAY_BASE_CONFIG_IPV60: /opt/xray-manager/config/base-outbound-ipv60.json\n      XRAY_BASE_CONFIG_IPV6: /opt/xray-manager/config/base-outbound-ipv6.json
       LEGACY_DATA_DIR: /data
       XMAN_STATE_DIR: /opt/xray-manager/data
       XMAN_RUNTIME_DIR: /opt/xray-manager/runtime
