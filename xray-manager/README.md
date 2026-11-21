@@ -48,7 +48,7 @@ Example private `.env` (use generated secrets, not these literal placeholders):
 
 ```dotenv
 XMAN_API_TOKEN=replace-with-a-long-random-token
-LEGACY_DATA_PATH=/share/CACHEDEV1_DATA/Container/ip-pool/data
+LEGACY_DATA_PATH=/absolute/path/to/legacy-ip-pool-data
 ```
 
 ## API
@@ -61,9 +61,12 @@ LEGACY_DATA_PATH=/share/CACHEDEV1_DATA/Container/ip-pool/data
   rollback.
 - `GET /pac`: PAC file for LAN clients.
 
-Xray is not auto-started on container boot yet. Scheduled rotation and full
-proxy-level end-to-end verification are not implemented in this first code
-increment. The service is not yet ready to replace the legacy production setup.
+On container boot the service attempts to restore the last-known-good runtime
+configuration, or activates the configured default pool. Automatic exit rotation
+uses a randomized 1–6 hour interval; proxy health checks run every randomized
+8–20 minutes. WAN availability is checked before attributing failures to an IP.
+The legacy CFST scanning and pool-refresh scheduler has not yet been migrated.
+This service is not yet ready to replace the legacy production setup.
 
 ## Safety and migration
 
