@@ -127,11 +127,15 @@ class XrayProcess:
             self._run_test(self.config_path)
             if self.process is not None and self.process.poll() is None:
                 return self._verify_proxy()
-            self._start()
-            if not self._verify_proxy():
+            try:
+                self._start()
+                if not self._verify_proxy():
+                    self._stop()
+                    return False
+                return True
+            except Exception:
                 self._stop()
-                return False
-            return True
+                raise
 
     def reload_existing(self) -> bool:
         """Restart the committed config so newly activated Geo assets are loaded."""
@@ -140,11 +144,14 @@ class XrayProcess:
                 return False
             self._run_test(self.config_path)
             self._stop()
-            self._start()
-            if not self._verify_proxy():
+            try:
+                self._start()
+                if not self._verify_proxy():
+                    raise RuntimeError("Xray failed verification after Geo asset reload")
+                return True
+            except Exception:
                 self._stop()
-                raise RuntimeError("Xray failed verification after Geo asset reload")
-            return True
+                raise
 
     def apply(self, config: dict[str, Any]) -> None:
         with self._lock:
