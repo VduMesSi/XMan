@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -11,13 +13,18 @@ from pathlib import Path
 from typing import Any
 
 
+class ProxyVerificationError(RuntimeError):
+    pass
+
+
 class XrayProcess:
-    """Single-process supervisor with config validation and rollback."""
+    """Single-process supervisor with config validation, proxy verification and rollback."""
 
     def __init__(self, binary: str | None = None, runtime_dir: Path | None = None):
         self.binary = binary or os.getenv("XRAY_BIN", "/usr/local/bin/xray")
         self.runtime_dir = Path(runtime_dir or os.getenv("XMAN_RUNTIME_DIR", "/opt/xray-manager/runtime"))
         self.config_path = self.runtime_dir / "config.json"
+        self.verify_port = int(os.getenv("XMAN_VERIFY_PORT", "7892"))
         self.process: subprocess.Popen | None = None
         self._lock = threading.RLock()
 
@@ -53,6 +60,37 @@ class XrayProcess:
             self.process = None
             raise RuntimeError(f"Xray exited during startup (code={code})")
 
+    def _verify_proxy(self) -> bool:
+        """Verify real proxied TLS/HTTP through the PAC-compatible local inbound."""
+        for host in ("www.gstatic.com", "www.google.com"):
+            try:
+                with socket.create_connection(("127.0.0.1", self.verify_port), timeout=5) as raw:
+                    raw.settimeout(8)
+                    request = (
+                        f"CONNECT {host}:443 HTTP/1.1\r\n"
+                        f"Host: {host}:443\r\nProxy-Connection: Keep-Alive\r\n\r\n"
+                    )
+                    raw.sendall(request.encode("ascii"))
+                    response = b""
+                    while b"\r\n\r\n" not in response and len(response) < 8192:
+                        chunk = raw.recv(1024)
+                        if not chunk:
+                            break
+                        response += chunk
+                    first_line = response.split(b"\r\n", 1)[0]
+                    if b" 200 " not in first_line:
+                        continue
+                    with ssl.create_default_context().wrap_socket(raw, server_hostname=host) as tls:
+                        tls.sendall(
+                            f"GET /generate_204 HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode("ascii")
+                        )
+                        status_line = tls.recv(256).split(b"\r\n", 1)[0]
+                        if b" 200 " in status_line or b" 204 " in status_line:
+                            return True
+            except (OSError, ssl.SSLError, TimeoutError):
+                continue
+        return False
+
     def apply(self, config: dict[str, Any]) -> None:
         with self._lock:
             self.runtime_dir.mkdir(parents=True, exist_ok=True)
@@ -70,6 +108,8 @@ class XrayProcess:
                 os.replace(candidate, self.config_path)
                 try:
                     self._start()
+                    if not self._verify_proxy():
+                        raise ProxyVerificationError("Xray started but proxy end-to-end verification failed")
                 except Exception:
                     self._stop()
                     if had_previous and backup.is_file():
