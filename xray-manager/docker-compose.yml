@@ -21,13 +21,33 @@ services:
       - "192.168.2.222:8000:8000"
       - "192.168.2.222:7578:7578"
       - "192.168.2.222:7579:7579"
-      - "192.168.2.222:7577:7577"
     volumes:
       - ${LEGACY_DATA_PATH:?set LEGACY_DATA_PATH}:/data:ro
       - ./config:/opt/xray-manager/config:ro
       - ./data:/opt/xray-manager/data
       - ./geo:/opt/xray-manager/geo
       - ./bin/xray:/usr/local/bin/xray:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  xray-manager-pac:
+    build: .
+    container_name: xray-manager-pac
+    restart: unless-stopped
+    command: ["uvicorn", "app.pac_server:app", "--host", "0.0.0.0", "--port", "7577"]
+    environment:
+      TZ: Asia/Taipei
+      XMAN_SETTINGS: /opt/xray-manager/config/settings.yaml
+      GEO_DIR: /opt/xray-manager/geo
+      NAS_LAN_HOST: 192.168.2.222
+    ports:
+      - "192.168.2.222:7577:7577"
+    volumes:
+      - ./config:/opt/xray-manager/config:ro
+      - ./geo:/opt/xray-manager/geo:ro
+    read_only: true
     cap_drop:
       - ALL
     security_opt:
