@@ -95,6 +95,7 @@ class Manager:
         except Exception:
             log.exception("Xray proxy health verification raised an error")
         if not self.wan_alive():
+            self.health_fail = 0
             log.warning("Proxy health check failed while WAN is unavailable; no IP feedback")
             return False
 
