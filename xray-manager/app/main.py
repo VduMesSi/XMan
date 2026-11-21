@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import random
 import os
 import secrets
 import socket
@@ -42,6 +44,42 @@ class Manager:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
         return data if isinstance(data, dict) else {}
 
+    @staticmethod
+    def wan_alive() -> bool:
+        # A WAN failure must never be reported as an exit-IP quality failure.
+        for host in ("1.1.1.1", "223.5.5.5"):
+            try:
+                with socket.create_connection((host, 443), timeout=2):
+                    return True
+            except OSError:
+                continue
+        return False
+
+    def bootstrap(self) -> bool:
+        active = self.state.get()
+        family = active.get("active_family") or os.getenv("XMAN_DEFAULT_FAMILY", "ipv60")
+        try:
+            if self.xray.start_existing():
+                log.info("Restored last-known-good Xray config")
+                return True
+        except Exception:
+            log.exception("Could not restore previous Xray config")
+        if not self.wan_alive():
+            log.warning("WAN unavailable during bootstrap; preserving prior state without blaming an IP")
+            return False
+        try:
+            self.rotate(family)
+            return True
+        except Exception:
+            log.exception("Initial Xray activation failed")
+            return False
+
+    @staticmethod
+    def next_rotation_delay() -> float:
+        # Preserve the audited Windows manager's 1–6 hour long-tail cadence.
+        return min(max(random.lognormvariate(__import__("math").log(2.5 * 3600), 0.5),
+                       3600), 6 * 3600)
+
     def rotate(self, family: str) -> dict[str, Any]:
         if family not in ("ipv60", "ipv6"):
             raise ValueError("family must be ipv60 or ipv6")
@@ -64,6 +102,9 @@ class Manager:
                         pass
                 except OSError as exc:
                     last_error = f"TCP 443 precheck failed: {type(exc).__name__}"
+                    if not self.wan_alive():
+                        last_error = "WAN unavailable; candidate not penalized"
+                        break
                     self.pools.mark_result(family, ip, False)
                     continue
                 if not self.base_config_path.is_file():
@@ -88,6 +129,9 @@ class Manager:
                 try:
                     self.xray.apply(built)
                 except ProxyVerificationError:
+                    if not self.wan_alive():
+                        last_error = "WAN unavailable during proxy verification; candidate not penalized"
+                        break
                     self.pools.mark_result(family, ip, False)
                     last_error = "proxy end-to-end verification failed"
                     continue
@@ -111,10 +155,33 @@ def require_token(authorization: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=401, detail="invalid bearer token")
 
 
+async def rotation_scheduler() -> None:
+    # Bootstrap with the saved config, or activate the configured default pool.
+    while True:
+        if await asyncio.to_thread(manager.bootstrap):
+            break
+        await asyncio.sleep(random.uniform(120, 240))
+    while True:
+        state = manager.state.get()
+        family = state.get("active_family") or os.getenv("XMAN_DEFAULT_FAMILY", "ipv60")
+        await asyncio.sleep(manager.next_rotation_delay())
+        try:
+            await asyncio.to_thread(manager.rotate, family)
+        except Exception:
+            log.exception("Scheduled rotation failed; retrying after a short backoff")
+            await asyncio.sleep(random.uniform(120, 300))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    log.info("Xray Manager API starting; Xray is not auto-started until rotation is requested")
+    log.info("Xray Manager API starting")
+    task = asyncio.create_task(rotation_scheduler())
     yield
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
     manager.xray.stop()
 
 
