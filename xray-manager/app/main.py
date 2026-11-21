@@ -35,7 +35,10 @@ class Manager:
         self.pools = PoolRepository()
         self.state = RuntimeState()
         self.xray = XrayProcess()
-        self.base_config_path = Path(os.getenv("XRAY_BASE_CONFIG", "/opt/xray-manager/config/base-outbound.json"))
+        self.base_config_paths = {
+            "ipv60": Path(os.getenv("XRAY_BASE_CONFIG_IPV60", "/opt/xray-manager/config/base-outbound-ipv60.json")),
+            "ipv6": Path(os.getenv("XRAY_BASE_CONFIG_IPV6", "/opt/xray-manager/config/base-outbound-ipv6.json")),
+        }
         self._rotation_lock = threading.Lock()
 
     @staticmethod
@@ -77,8 +80,11 @@ class Manager:
             return False
 
     def health_check(self) -> bool:
-        if self.xray.verify():
-            return True
+        try:
+            if self.xray.verify():
+                return True
+        except Exception:
+            log.exception("Xray local proxy health verification raised an error")
         if not self.wan_alive():
             log.warning("Proxy health check failed while WAN is unavailable; no IP feedback")
             return False
@@ -125,9 +131,10 @@ class Manager:
                         break
                     self.pools.mark_result(family, ip, False)
                     continue
-                if not self.base_config_path.is_file():
-                    raise FileNotFoundError("XRAY_BASE_CONFIG must point to a copied, known-good VLESS/VMess template")
-                base = json.loads(self.base_config_path.read_text(encoding="utf-8"))
+                base_path = self.base_config_paths[family]
+                if not base_path.is_file():
+                    raise FileNotFoundError(f"Missing {family} VLESS/VMess template: {base_path}")
+                base = json.loads(base_path.read_text(encoding="utf-8"))
                 proxy = self.settings.get("proxy", {})
                 auth = self.settings.get("credentials", {})
                 required = ("http_user", "http_password", "socks_user", "socks_password")
