@@ -28,7 +28,12 @@ the authoritative GeoIP/GeoSite routing for proxied traffic.
 
 1. Supply a Linux Xray binary compatible with NAS CPU architecture at
    `bin/xray`. Verify its version and config-test behavior.
-2. Copy two known-good legacy VLESS/VMess outbound configs:\n   - `config/base-outbound-ipv60.json`: the CF1/CF2 outbound template.\n   - `config/base-outbound-ipv6.json`: the non-CF outbound template.\n   Each must contain a tagged outbound with `settings.vnext`. The manager\n   preserves UUID, transport, TLS, SNI, fingerprint, Host and flow settings,\n   and only replaces vnext server addresses. Never point to a live legacy file.
+2. Copy two known-good legacy VLESS/VMess outbound configs:
+   - `config/base-outbound-ipv60.json`: the CF1/CF2 outbound template.
+   - `config/base-outbound-ipv6.json`: the non-CF outbound template.
+   Each must contain a tagged outbound with `settings.vnext`. The manager
+   preserves UUID, transport, TLS, SNI, fingerprint, Host and flow settings,
+   and only replaces vnext server addresses. Never point to a live legacy file.
 3. Copy this example to `config/settings.yaml`; replace all `CHANGE_ME`
    credentials with unique values, or use the corresponding `XMAN_HTTP_*`
    and `XMAN_SOCKS_*` environment variables.
