@@ -24,6 +24,7 @@ from .core.selector import choose_ip
 from .proxy.pac import PacBuilder
 from .proxy.config_builder import build_runtime_config
 from .services.xray_process import ProxyVerificationError, XrayProcess
+from .services.geo_manager import GeoManager
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 log = logging.getLogger("xray-manager")
@@ -35,6 +36,7 @@ class Manager:
         self.pools = PoolRepository()
         self.state = RuntimeState()
         self.xray = XrayProcess()
+        self.geo = GeoManager()
         self.base_config_paths = {
             "ipv60": Path(os.getenv("XRAY_BASE_CONFIG_IPV60", "/opt/xray-manager/config/base-outbound-ipv60.json")),
             "ipv6": Path(os.getenv("XRAY_BASE_CONFIG_IPV6", "/opt/xray-manager/config/base-outbound-ipv6.json")),
@@ -252,7 +254,7 @@ async def health() -> dict[str, str]:
 async def status() -> dict[str, Any]:
     proxy = manager.settings.get("proxy", {})
     return {"active": manager.state.get(), "pools": manager.pools.counts(),
-            "xray": manager.xray.status(),
+            "xray": manager.xray.status(), "geo": manager.geo.status(),
             "access": {"http_port": int(proxy.get("http_port", 7890)),
                        "socks5_port": int(proxy.get("socks5_port", 7891)),
                        "pac_http_port": int(proxy.get("pac_http_port", 7892)), "pac_path": "/pac"}}
@@ -273,6 +275,15 @@ async def rotate(family: str) -> dict[str, Any]:
         return manager.rotate(family)
     except (ValueError, LookupError, FileNotFoundError, RuntimeError, OSError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/geo/update", dependencies=[Depends(require_token)])
+async def update_geo() -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(manager.geo.update)
+    except Exception as exc:
+        log.exception("Geo asset update failed")
+        raise HTTPException(status_code=502, detail=f"Geo update failed: {type(exc).__name__}") from exc
 
 
 @app.get("/pac", response_class=PlainTextResponse)
