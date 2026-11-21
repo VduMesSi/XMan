@@ -8,6 +8,7 @@ import os
 import secrets
 import socket
 import threading
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,22 @@ class Manager:
         except Exception:
             log.exception("Initial Xray activation failed")
             return False
+
+    def health_check(self) -> bool:
+        if self.xray.verify():
+            return True
+        if not self.wan_alive():
+            log.warning("Proxy health check failed while WAN is unavailable; no IP feedback")
+            return False
+        try:
+            if self.xray.start_existing():
+                return True
+        except Exception:
+            log.exception("Could not restart the last-known-good Xray config")
+        active = self.state.get()
+        family = active.get("active_family") or os.getenv("XMAN_DEFAULT_FAMILY", "ipv60")
+        self.rotate(family)
+        return True
 
     @staticmethod
     def next_rotation_delay() -> float:
@@ -156,21 +173,31 @@ def require_token(authorization: str | None = Header(default=None)) -> None:
 
 
 async def rotation_scheduler() -> None:
-    # Bootstrap with the saved config, or activate the configured default pool.
     while True:
         if await asyncio.to_thread(manager.bootstrap):
             break
         await asyncio.sleep(random.uniform(120, 240))
-    while True:
-        state = manager.state.get()
-        family = state.get("active_family") or os.getenv("XMAN_DEFAULT_FAMILY", "ipv60")
-        await asyncio.sleep(manager.next_rotation_delay())
-        try:
-            await asyncio.to_thread(manager.rotate, family)
-        except Exception:
-            log.exception("Scheduled rotation failed; retrying after a short backoff")
-            await asyncio.sleep(random.uniform(120, 300))
 
+    next_rotation = time.monotonic() + manager.next_rotation_delay()
+    next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
+    while True:
+        await asyncio.sleep(20)
+        now = time.monotonic()
+        if now >= next_health:
+            try:
+                await asyncio.to_thread(manager.health_check)
+            except Exception:
+                log.exception("Proxy health recovery failed")
+            next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
+        if now >= next_rotation:
+            state = manager.state.get()
+            family = state.get("active_family") or os.getenv("XMAN_DEFAULT_FAMILY", "ipv60")
+            try:
+                await asyncio.to_thread(manager.rotate, family)
+                next_rotation = time.monotonic() + manager.next_rotation_delay()
+            except Exception:
+                log.exception("Scheduled rotation failed; retrying after a short backoff")
+                next_rotation = time.monotonic() + random.uniform(120, 300)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
