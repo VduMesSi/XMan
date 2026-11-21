@@ -41,12 +41,12 @@ class CoreTests(unittest.TestCase):
                                    "tlsSettings": {"serverName": "example.com", "fingerprint": "chrome"}},
             }],
         }
-        built = build_runtime_config(base, "2606:4700::1234", "192.168.2.222", 7890, 7891,
+        built = build_runtime_config(base, "2606:4700::1234", "192.168.2.222", 7890, 7891, 7892,
                                      "httpuser", "httppass", "socksuser", "sockspass")
         node = built["outbounds"][0]["settings"]["vnext"][0]
         self.assertEqual(node["address"], "2606:4700::1234")
         self.assertEqual(built["outbounds"][0]["streamSettings"]["tlsSettings"]["serverName"], "example.com")
-        self.assertEqual({item["tag"] for item in built["inbounds"]}, {"xman-http", "xman-socks"})
+        self.assertEqual({item["tag"] for item in built["inbounds"]}, {"xman-http", "xman-socks", "xman-pac"})
         self.assertEqual(built["routing"]["rules"][0]["domain"], ["geosite:cn"])
 
     def test_selector_uses_candidates(self):
