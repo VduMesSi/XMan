@@ -33,8 +33,8 @@ def build_runtime_config(
                 raise ConfigError("invalid vnext node: missing address")
             node["address"] = exit_ip
 
-    managed_tags = {"xman-http", "xman-socks", "xman-pac"}
-    inbounds = [item for item in config.get("inbounds", []) if item.get("tag") not in managed_tags]
+    # Do not carry over workstation-local listeners from the source template.
+    inbounds = []
     sniffing = {"enabled": True, "destOverride": ["http", "tls"], "routeOnly": True}
     inbounds.extend([
         {
