@@ -23,7 +23,7 @@ from .core.runtime_state import RuntimeState
 from .core.selector import choose_ip
 from .proxy.pac import PacBuilder
 from .proxy.config_builder import build_runtime_config
-from .services.xray_process import ProxyVerificationError, XrayProcess
+from .services.xray_process import LocalProxyError, ProxyVerificationError, XrayProcess
 from .services.geo_manager import GeoManager
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -84,31 +84,47 @@ class Manager:
 
     def health_check(self) -> bool:
         running = self.xray.status()["running"]
+        local_inbound_error = False
         try:
             if self.xray.verify():
                 self.health_fail = 0
                 return True
+        except LocalProxyError:
+            local_inbound_error = True
+            log.exception("Xray local PAC inbound is unavailable")
         except Exception:
-            log.exception("Xray local proxy health verification raised an error")
+            log.exception("Xray proxy health verification raised an error")
         if not self.wan_alive():
             log.warning("Proxy health check failed while WAN is unavailable; no IP feedback")
             return False
 
-        # A running proxy gets two failed probes before its exit is rotated.
+        if running and local_inbound_error:
+            # A missing local listener is an Xray/config fault, not evidence against the exit IP.
+            try:
+                return self.xray.restart_existing()
+            except Exception:
+                log.exception("Local Xray restart failed; exit IP was not penalized")
+                return False
+
         if running:
             self.health_fail += 1
             if self.health_fail < 2:
                 log.warning("Proxy health probe failed once; waiting for confirmation")
                 return False
-        self.health_fail = 0
-
-        # If the process died, first try to restore the last committed config.
-        if not running:
+            self.health_fail = 0
+            active = self.state.get()
+            family, ip = active.get("active_family"), active.get("active_ip")
+            if family in ("ipv60", "ipv6") and ip:
+                # Two remote proxy failures with WAN reachable: report the active exit.
+                self.pools.mark_result(family, ip, False)
+        else:
+            # A dead process is not itself evidence that the current exit IP is bad.
             try:
                 if self.xray.start_existing():
                     return True
             except Exception:
                 log.exception("Could not restart the last-known-good Xray config")
+
         active = self.state.get()
         family = active.get("active_family") or os.getenv("XMAN_DEFAULT_FAMILY", "ipv60")
         self.rotate(family)
