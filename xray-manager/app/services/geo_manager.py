@@ -32,6 +32,7 @@ class GeoManager:
     def update(self) -> dict[str, Any]:
         self.releases.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=self.releases))
+        previous = self.current.resolve().name if self.current.exists() else None
         hashes: dict[str, str] = {}
         try:
             for filename in ("geoip.dat", "geosite.dat"):
@@ -65,10 +66,23 @@ class GeoManager:
             for obsolete in old_releases[2:]:
                 if obsolete != release:
                     shutil.rmtree(obsolete, ignore_errors=True)
-            return {"ok": True, "release": release_name, "sha256": hashes}
+            return {"ok": True, "release": release_name, "previous": previous, "sha256": hashes}
         finally:
             if staging.exists():
                 shutil.rmtree(staging, ignore_errors=True)
+
+    def activate(self, release_name: str) -> None:
+        release = (self.releases / release_name).resolve()
+        if release.parent != self.releases.resolve() or not all((release / name).is_file()
+                for name in ("geoip.dat", "geosite.dat")):
+            raise ValueError("invalid or incomplete Geo release")
+        link_tmp = self.root / ".current.tmp"
+        try:
+            link_tmp.unlink(missing_ok=True)
+            link_tmp.symlink_to(Path("releases") / release_name, target_is_directory=True)
+            os.replace(link_tmp, self.current)
+        finally:
+            link_tmp.unlink(missing_ok=True)
 
     def status(self) -> dict[str, Any]:
         target = self.current.resolve() if self.current.exists() else None
