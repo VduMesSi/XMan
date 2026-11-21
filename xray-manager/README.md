@@ -51,6 +51,10 @@ XMAN_API_TOKEN=replace-with-a-long-random-token
 LEGACY_DATA_PATH=/absolute/path/to/legacy-ip-pool-data
 ```
 
+## Web dashboard
+
+Open `http://192.168.2.222:8000/` for pool status and manual exit rotation. The API token is held in the current browser tab session only.
+
 ## API
 
 - `GET /health`: liveness only.
