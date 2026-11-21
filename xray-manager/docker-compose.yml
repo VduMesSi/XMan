@@ -13,7 +13,7 @@ services:
       XRAY_BASE_CONFIG_IPV6: /opt/xray-manager/config/base-outbound-ipv6.json
       LEGACY_DATA_DIR: /data
       XMAN_STATE_DIR: /opt/xray-manager/data
-      XMAN_RUNTIME_DIR: /opt/xray-manager/runtime
+      XMAN_RUNTIME_DIR: /opt/xray-manager/data/runtime
       GEO_DIR: /opt/xray-manager/geo
       NAS_LAN_HOST: 192.168.2.222
     ports:
