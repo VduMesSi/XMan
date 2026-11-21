@@ -16,12 +16,11 @@ from typing import Any
 
 import yaml
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse
 
 from .core.pool import PoolRepository
 from .core.runtime_state import RuntimeState
 from .core.selector import choose_ip
-from .proxy.pac import PacBuilder
 from .proxy.config_builder import build_runtime_config
 from .services.xray_process import LocalProxyError, ProxyVerificationError, XrayProcess
 from .services.geo_manager import GeoManager
@@ -198,7 +197,6 @@ class Manager:
                 built = build_runtime_config(
                     base, ip, str(proxy.get("listen_host", "0.0.0.0")),
                     int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
-                    int(proxy.get("pac_http_port", 7577)),
                     secret("http_user"), secret("http_password"),
                     secret("socks_user"), secret("socks_password"),
                 )
@@ -292,7 +290,7 @@ async def status() -> dict[str, Any]:
             "xray": manager.xray.status(), "geo": manager.geo.status(),
             "access": {"http_port": int(proxy.get("http_port", 7578)),
                        "socks5_port": int(proxy.get("socks5_port", 7579)),
-                       "pac_http_port": int(proxy.get("pac_http_port", 7577)), "pac_path": "/pac"}}
+                       "pac_url": f"http://{os.getenv('NAS_LAN_HOST', '192.168.2.222')}:7577/pac"}}
 
 
 @app.get("/api/v1/pools/{family}", dependencies=[Depends(require_token)])
@@ -320,10 +318,3 @@ async def update_geo() -> dict[str, Any]:
         log.exception("Geo asset update failed")
         raise HTTPException(status_code=502, detail=f"Geo update failed: {type(exc).__name__}") from exc
 
-
-@app.get("/pac", response_class=PlainTextResponse)
-async def pac() -> str:
-    proxy = manager.settings.get("proxy", {})
-    return PacBuilder(Path(os.getenv("GEO_DIR", "/opt/xray-manager/geo")),
-                      os.getenv("NAS_LAN_HOST", "192.168.2.222"),
-                      int(proxy.get("pac_http_port", 7577))).render()
