@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import random
 import os
 import secrets
@@ -94,7 +95,7 @@ class Manager:
     @staticmethod
     def next_rotation_delay() -> float:
         # Preserve the audited Windows manager's 1–6 hour long-tail cadence.
-        return min(max(random.lognormvariate(__import__("math").log(2.5 * 3600), 0.5),
+        return min(max(random.lognormvariate(math.log(2.5 * 3600), 0.5),
                        3600), 6 * 3600)
 
     def rotate(self, family: str) -> dict[str, Any]:
@@ -137,7 +138,7 @@ class Manager:
                 def secret(key: str) -> str:
                     return os.getenv("XMAN_" + key.upper()) or str(auth[key])
                 built = build_runtime_config(
-                    base, ip, str(proxy.get("listen_host", "192.168.2.222")),
+                    base, ip, str(proxy.get("listen_host", "0.0.0.0")),
                     int(proxy.get("http_port", 7890)), int(proxy.get("socks5_port", 7891)),
                     int(proxy.get("pac_http_port", 7892)),
                     secret("http_user"), secret("http_password"),
