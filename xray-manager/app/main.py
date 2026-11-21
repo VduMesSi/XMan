@@ -71,8 +71,10 @@ class Manager:
                 proxy = self.settings.get("proxy", {})
                 auth = self.settings.get("credentials", {})
                 required = ("http_user", "http_password", "socks_user", "socks_password")
-                if any(not os.getenv("XMAN_" + key.upper()) and not auth.get(key) for key in required):
-                    raise RuntimeError("HTTP and SOCKS5 credentials must be configured before enabling listeners")
+                if any(not (os.getenv("XMAN_" + key.upper()) or str(auth.get(key, "")).strip())
+                       or str(os.getenv("XMAN_" + key.upper()) or auth.get(key, "")).startswith("CHANGE_ME")
+                       for key in required):
+                    raise RuntimeError("Set unique HTTP and SOCKS5 credentials; CHANGE_ME placeholders are rejected")
                 def secret(key: str) -> str:
                     return os.getenv("XMAN_" + key.upper()) or str(auth[key])
                 built = build_runtime_config(
