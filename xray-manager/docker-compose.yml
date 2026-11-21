@@ -18,6 +18,7 @@ services:
       - "192.168.2.222:8000:8000"
       - "192.168.2.222:7890:7890"
       - "192.168.2.222:7891:7891"
+      - "192.168.2.222:7892:7892"
     volumes:
       - ${LEGACY_DATA_PATH:?set LEGACY_DATA_PATH}:/data:ro
       - ./config:/opt/xray-manager/config:ro
