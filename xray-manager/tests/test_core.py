@@ -32,7 +32,7 @@ class CoreTests(unittest.TestCase):
 
     def test_config_builder_reuses_proxy_template_and_adds_three_access_paths(self):
         base = {
-            "inbounds": [],
+            "inbounds": [{"tag": "old-workstation-local", "listen": "127.0.0.1", "port": 10808, "protocol": "socks"}],
             "outbounds": [{
                 "tag": "proxy", "protocol": "vless",
                 "settings": {"vnext": [{"address": "old.example", "port": 443,
@@ -47,6 +47,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(node["address"], "2606:4700::1234")
         self.assertEqual(built["outbounds"][0]["streamSettings"]["tlsSettings"]["serverName"], "example.com")
         self.assertEqual({item["tag"] for item in built["inbounds"]}, {"xman-http", "xman-socks", "xman-pac"})
+        self.assertNotIn("old-workstation-local", {item["tag"] for item in built["inbounds"]})
         self.assertEqual(built["routing"]["rules"][0]["domain"], ["geosite:cn"])
 
     def test_selector_uses_candidates(self):
