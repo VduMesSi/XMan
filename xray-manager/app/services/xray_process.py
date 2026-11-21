@@ -135,6 +135,10 @@ class XrayProcess:
             finally:
                 candidate.unlink(missing_ok=True)
 
+    def verify(self) -> bool:
+        with self._lock:
+            return self.process is not None and self.process.poll() is None and self._verify_proxy()
+
     def status(self) -> dict[str, Any]:
         proc = self.process
         return {
