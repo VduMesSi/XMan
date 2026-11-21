@@ -42,12 +42,12 @@ class CoreTests(unittest.TestCase):
                                    "tlsSettings": {"serverName": "example.com", "fingerprint": "chrome"}},
             }],
         }
-        built = build_runtime_config(base, "2606:4700::1234", "192.168.2.222", 7578, 7579, 7577,
+        built = build_runtime_config(base, "2606:4700::1234", "192.168.2.222", 7578, 7579,
                                      "httpuser", "httppass", "socksuser", "sockspass")
         node = built["outbounds"][0]["settings"]["vnext"][0]
         self.assertEqual(node["address"], "2606:4700::1234")
         self.assertEqual(built["outbounds"][0]["streamSettings"]["tlsSettings"]["serverName"], "example.com")
-        self.assertEqual({item["tag"] for item in built["inbounds"]}, {"xman-http", "xman-socks", "xman-pac"})
+        self.assertEqual({item["tag"] for item in built["inbounds"]}, {"xman-http", "xman-socks"})
         self.assertNotIn("old-workstation-local", {item["tag"] for item in built["inbounds"]})
         self.assertEqual(built["routing"]["rules"][0]["domain"], ["geosite:cn"])
 
@@ -72,8 +72,8 @@ class CoreTests(unittest.TestCase):
             geo = Path(tmp)
             (geo / "geosite-cn.txt").write_text("example.cn\n", encoding="utf-8")
             (geo / "geoip-cn.txt").write_text("1.2.0.0/16\n", encoding="utf-8")
-            pac = PacBuilder(geo, "192.168.2.222", 7577).render()
-            self.assertIn("PROXY 192.168.2.222:7577", pac)
+            pac = PacBuilder(geo, "192.168.2.222", 7578).render()
+            self.assertIn("PROXY 192.168.2.222:7578", pac)
             self.assertIn("example.cn", pac)
             self.assertIn("192.168.0.0/16", pac)
 
