@@ -31,7 +31,7 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), before)
             self.assertTrue((state_dir / "pool-feedback.json").is_file())
 
-    def test_config_builder_reuses_proxy_template_and_adds_three_access_paths(self):
+    def test_config_builder_reuses_proxy_template_and_adds_two_authenticated_inbounds(self):
         base = {
             "inbounds": [{"tag": "old-workstation-local", "listen": "127.0.0.1", "port": 10808, "protocol": "socks"}],
             "outbounds": [{
@@ -48,6 +48,8 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(node["address"], "2606:4700::1234")
         self.assertEqual(built["outbounds"][0]["streamSettings"]["tlsSettings"]["serverName"], "example.com")
         self.assertEqual({item["tag"] for item in built["inbounds"]}, {"xman-http", "xman-socks"})
+        self.assertEqual({item["port"] for item in built["inbounds"]}, {7578, 7579})
+        self.assertNotIn(7577, {item["port"] for item in built["inbounds"]})
         self.assertNotIn("old-workstation-local", {item["tag"] for item in built["inbounds"]})
         self.assertEqual(built["routing"]["rules"][0]["domain"], ["geosite:cn"])
 
