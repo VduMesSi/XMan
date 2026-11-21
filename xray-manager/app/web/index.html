@@ -72,9 +72,9 @@ async function api(path,options={}){
 async function refresh(){
  try{
   const data=await api("/api/v1/status");
-  $("connection").innerHTML='<span class="ok">管理服务已连接</span>';
+  $("connection").textContent="管理服务已连接";$("connection").className="ok";
   $("status").textContent=JSON.stringify(data,null,2);
- }catch(e){$("connection").innerHTML='<span class="bad">连接失败：'+e.message+'</span>';}
+ }catch(e){$("connection").textContent="连接失败："+e.message;$("connection").className="bad";}
 }
 $("save").onclick=()=>{sessionStorage.setItem("xman-token",$("token").value);refresh();};
 $("clear").onclick=()=>{sessionStorage.removeItem("xman-token");$("token").value="";$("connection").textContent="认证已清除";};
