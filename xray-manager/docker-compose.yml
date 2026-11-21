@@ -9,7 +9,7 @@ services:
       XMAN_SETTINGS: /opt/xray-manager/config/settings.yaml
       XMAN_API_TOKEN: ${XMAN_API_TOKEN:?set XMAN_API_TOKEN in .env}
       XRAY_BIN: /usr/local/bin/xray
-      XRAY_LOCATION_ASSET: /opt/xray-manager/geo
+      XRAY_LOCATION_ASSET: /opt/xray-manager/geo/current
       XRAY_BASE_CONFIG_IPV60: /opt/xray-manager/config/base-outbound-ipv60.json
       XRAY_BASE_CONFIG_IPV6: /opt/xray-manager/config/base-outbound-ipv6.json
       LEGACY_DATA_DIR: /data
@@ -26,7 +26,7 @@ services:
       - ${LEGACY_DATA_PATH:?set LEGACY_DATA_PATH}:/data:ro
       - ./config:/opt/xray-manager/config:ro
       - ./data:/opt/xray-manager/data
-      - ./geo:/opt/xray-manager/geo:ro
+      - ./geo:/opt/xray-manager/geo
       - ./bin/xray:/usr/local/bin/xray:ro
     cap_drop:
       - ALL
