@@ -14,6 +14,9 @@ config/base-outbound-*.json
 bin/xray
 geo/*.dat
 geo/*.txt
+geo/current
+geo/releases/
+*.log
 *.sqlite
 *.sqlite3
 *.db
