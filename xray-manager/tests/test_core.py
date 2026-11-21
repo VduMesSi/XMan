@@ -72,8 +72,8 @@ class CoreTests(unittest.TestCase):
             geo = Path(tmp)
             (geo / "geosite-cn.txt").write_text("example.cn\n", encoding="utf-8")
             (geo / "geoip-cn.txt").write_text("1.2.0.0/16\n", encoding="utf-8")
-            pac = PacBuilder(geo, "192.168.2.222", 7890).render()
-            self.assertIn("PROXY 192.168.2.222:7890", pac)
+            pac = PacBuilder(geo, "192.168.2.222", 7892).render()
+            self.assertIn("PROXY 192.168.2.222:7892", pac)
             self.assertIn("example.cn", pac)
             self.assertIn("192.168.0.0/16", pac)
 
