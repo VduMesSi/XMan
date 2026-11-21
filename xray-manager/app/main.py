@@ -139,6 +139,8 @@ class Manager:
     def rotate(self, family: str) -> dict[str, Any]:
         if family not in ("ipv60", "ipv6"):
             raise ValueError("family must be ipv60 or ipv6")
+        if not self.geo.status()["ready"]:
+            raise RuntimeError("GeoIP/GeoSite data is not ready; update Geo assets before activating Xray")
         if not self._rotation_lock.acquire(blocking=False):
             raise RuntimeError("rotation already in progress")
         try:
