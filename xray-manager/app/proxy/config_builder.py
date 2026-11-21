@@ -60,6 +60,7 @@ def build_runtime_config(
         },
     ])
     config["inbounds"] = inbounds
+    config.setdefault("log", {})["loglevel"] = "warning"
 
     tags = {item.get("tag") for item in config.get("outbounds", [])}
     if "direct" not in tags:
