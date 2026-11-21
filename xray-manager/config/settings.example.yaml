@@ -8,6 +8,7 @@ proxy:
   listen_host: 192.168.2.222
   http_port: 7890
   socks5_port: 7891
+  pac_http_port: 7892
   pac_port: 8080
 
 credentials:
