@@ -15,7 +15,8 @@ def vnext_outbounds(config: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def build_runtime_config(
-    base: dict[str, Any], exit_ip: str, bind_host: str, http_port: int, socks_port: int,
+    base: dict[str, Any], exit_ip: str, bind_host: str,
+    http_port: int, socks_port: int, pac_http_port: int,
     http_user: str, http_password: str, socks_user: str, socks_password: str,
 ) -> dict[str, Any]:
     """Clone the known-good proxy template; only patch vnext IPs and add LAN inbounds."""
@@ -32,22 +33,30 @@ def build_runtime_config(
                 raise ConfigError("invalid vnext node: missing address")
             node["address"] = exit_ip
 
-    inbounds = [item for item in config.get("inbounds", [])
-                if item.get("tag") not in {"xman-http", "xman-socks"}]
+    managed_tags = {"xman-http", "xman-socks", "xman-pac"}
+    inbounds = [item for item in config.get("inbounds", []) if item.get("tag") not in managed_tags]
+    sniffing = {"enabled": True, "destOverride": ["http", "tls"], "routeOnly": True}
     inbounds.extend([
         {
             "tag": "xman-http", "listen": bind_host, "port": http_port,
             "protocol": "http",
             "settings": {"accounts": [{"user": http_user, "pass": http_password}],
                          "allowTransparent": False},
-            "sniffing": {"enabled": True, "destOverride": ["http", "tls"], "routeOnly": True},
+            "sniffing": copy.deepcopy(sniffing),
         },
         {
             "tag": "xman-socks", "listen": bind_host, "port": socks_port,
             "protocol": "socks",
             "settings": {"auth": "password",
                          "accounts": [{"user": socks_user, "pass": socks_password}], "udp": True},
-            "sniffing": {"enabled": True, "destOverride": ["http", "tls"], "routeOnly": True},
+            "sniffing": copy.deepcopy(sniffing),
+        },
+        {
+            # PAC clients generally cannot supply HTTP proxy credentials.
+            # This listener therefore relies on NAS/LAN firewall source restrictions.
+            "tag": "xman-pac", "listen": bind_host, "port": pac_http_port,
+            "protocol": "http", "settings": {"allowTransparent": False},
+            "sniffing": copy.deepcopy(sniffing),
         },
     ])
     config["inbounds"] = inbounds
