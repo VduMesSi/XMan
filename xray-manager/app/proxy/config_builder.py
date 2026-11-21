@@ -16,7 +16,7 @@ def vnext_outbounds(config: dict[str, Any]) -> list[dict[str, Any]]:
 
 def build_runtime_config(
     base: dict[str, Any], exit_ip: str, bind_host: str,
-    http_port: int, socks_port: int, pac_http_port: int,
+    http_port: int, socks_port: int,
     http_user: str, http_password: str, socks_user: str, socks_password: str,
 ) -> dict[str, Any]:
     """Clone the known-good proxy template; only patch vnext IPs and add LAN inbounds."""
@@ -49,13 +49,6 @@ def build_runtime_config(
             "protocol": "socks",
             "settings": {"auth": "password",
                          "accounts": [{"user": socks_user, "pass": socks_password}], "udp": True},
-            "sniffing": copy.deepcopy(sniffing),
-        },
-        {
-            # PAC clients generally cannot supply HTTP proxy credentials.
-            # This listener therefore relies on NAS/LAN firewall source restrictions.
-            "tag": "xman-pac", "listen": bind_host, "port": pac_http_port,
-            "protocol": "http", "settings": {"allowTransparent": False},
             "sniffing": copy.deepcopy(sniffing),
         },
     ])
