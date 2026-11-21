@@ -25,14 +25,15 @@ class LocalProxyError(RuntimeError):
 class XrayProcess:
     """Single-process supervisor with config validation, proxy verification and rollback."""
 
-    def __init__(self, binary: str | None = None, runtime_dir: Path | None = None):
+    def __init__(self, binary: str | None = None, runtime_dir: Path | None = None,
+                 verify_user: str | None = None, verify_password: str | None = None):
         self.binary = binary or os.getenv("XRAY_BIN", "/usr/local/bin/xray")
         self.runtime_dir = Path(runtime_dir or os.getenv("XMAN_RUNTIME_DIR", "/opt/xray-manager/runtime"))
         self.config_path = self.runtime_dir / "config.json"
         self.log_path = self.runtime_dir / "xray.log"
         self.verify_port = int(os.getenv("XMAN_VERIFY_PORT", "7578"))
-        self.verify_user = os.getenv("XMAN_VERIFY_USER", "")
-        self.verify_password = os.getenv("XMAN_VERIFY_PASSWORD", "")
+        self.verify_user = verify_user if verify_user is not None else os.getenv("XMAN_VERIFY_USER", "")
+        self.verify_password = verify_password if verify_password is not None else os.getenv("XMAN_VERIFY_PASSWORD", "")
         self.process: subprocess.Popen | None = None
         self._log_handle = None
         self._lock = threading.RLock()
