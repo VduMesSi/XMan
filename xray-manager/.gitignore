@@ -13,3 +13,4 @@ config/settings.yaml
 *.sqlite
 *.sqlite3
 *.db
+\n# Runtime binaries, credentials, proxy templates, and downloaded Geo assets\nbin/xray\nconfig/base-outbound-*.json\ngeo/*.dat\ngeo/*.txt\n
