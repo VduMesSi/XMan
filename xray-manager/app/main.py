@@ -12,7 +12,7 @@ from typing import Any
 
 import yaml
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 
 from .core.pool import PoolRepository
 from .core.runtime_state import RuntimeState
@@ -120,6 +120,11 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Xray Manager", version="0.2.0",
               description="NAS-hosted Xray runtime and IPv6 pool manager.", lifespan=lifespan)
+
+
+@app.get("/", include_in_schema=False)
+async def dashboard() -> FileResponse:
+    return FileResponse(Path(__file__).parent / "web" / "index.html")
 
 
 @app.get("/health")
