@@ -197,8 +197,8 @@ class Manager:
                     return os.getenv("XMAN_" + key.upper()) or str(auth[key])
                 built = build_runtime_config(
                     base, ip, str(proxy.get("listen_host", "0.0.0.0")),
-                    int(proxy.get("http_port", 7890)), int(proxy.get("socks5_port", 7891)),
-                    int(proxy.get("pac_http_port", 7892)),
+                    int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
+                    int(proxy.get("pac_http_port", 7577)),
                     secret("http_user"), secret("http_password"),
                     secret("socks_user"), secret("socks_password"),
                 )
@@ -290,9 +290,9 @@ async def status() -> dict[str, Any]:
     proxy = manager.settings.get("proxy", {})
     return {"active": manager.state.get(), "pools": manager.pools.counts(),
             "xray": manager.xray.status(), "geo": manager.geo.status(),
-            "access": {"http_port": int(proxy.get("http_port", 7890)),
-                       "socks5_port": int(proxy.get("socks5_port", 7891)),
-                       "pac_http_port": int(proxy.get("pac_http_port", 7892)), "pac_path": "/pac"}}
+            "access": {"http_port": int(proxy.get("http_port", 7578)),
+                       "socks5_port": int(proxy.get("socks5_port", 7579)),
+                       "pac_http_port": int(proxy.get("pac_http_port", 7577)), "pac_path": "/pac"}}
 
 
 @app.get("/api/v1/pools/{family}", dependencies=[Depends(require_token)])
@@ -326,4 +326,4 @@ async def pac() -> str:
     proxy = manager.settings.get("proxy", {})
     return PacBuilder(Path(os.getenv("GEO_DIR", "/opt/xray-manager/geo")),
                       os.getenv("NAS_LAN_HOST", "192.168.2.222"),
-                      int(proxy.get("pac_http_port", 7892))).render()
+                      int(proxy.get("pac_http_port", 7577))).render()
