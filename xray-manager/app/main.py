@@ -49,7 +49,8 @@ class Manager:
             raise RuntimeError("rotation already in progress")
         try:
             candidates = self.pools.list_candidates(family)
-            active = self.state.get()\n            attempted: set[str] = {active["active_ip"]} if active.get("active_family") == family and active.get("active_ip") else set()
+            active = self.state.get()
+            attempted: set[str] = {active["active_ip"]} if active.get("active_family") == family and active.get("active_ip") else set()
             last_error = "no eligible candidate"
             for _ in range(5):
                 try:
