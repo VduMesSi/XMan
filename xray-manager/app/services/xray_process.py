@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import base64
 import os
 import shutil
 import socket
@@ -29,7 +30,9 @@ class XrayProcess:
         self.runtime_dir = Path(runtime_dir or os.getenv("XMAN_RUNTIME_DIR", "/opt/xray-manager/runtime"))
         self.config_path = self.runtime_dir / "config.json"
         self.log_path = self.runtime_dir / "xray.log"
-        self.verify_port = int(os.getenv("XMAN_VERIFY_PORT", "7892"))
+        self.verify_port = int(os.getenv("XMAN_VERIFY_PORT", "7578"))
+        self.verify_user = os.getenv("XMAN_VERIFY_USER", "")
+        self.verify_password = os.getenv("XMAN_VERIFY_PASSWORD", "")
         self.process: subprocess.Popen | None = None
         self._log_handle = None
         self._lock = threading.RLock()
@@ -84,19 +87,24 @@ class XrayProcess:
             raise RuntimeError(f"Xray exited during startup (code={code}); inspect {self.log_path}")
 
     def _verify_proxy(self) -> bool:
-        """Verify real proxied TLS/HTTP through the PAC-compatible local inbound."""
+        """Verify real proxied TLS/HTTP through the authenticated HTTP inbound."""
         try:
             with socket.create_connection(("127.0.0.1", self.verify_port), timeout=2):
                 pass
         except OSError as exc:
-            raise LocalProxyError("Xray PAC inbound is not listening locally") from exc
+            raise LocalProxyError("Xray HTTP proxy inbound is not listening locally") from exc
         for host in ("www.gstatic.com", "www.google.com"):
             try:
                 with socket.create_connection(("127.0.0.1", self.verify_port), timeout=5) as raw:
                     raw.settimeout(8)
+                    auth_header = ""
+                    if self.verify_user or self.verify_password:
+                        token = base64.b64encode((self.verify_user + ":" + self.verify_password).encode("utf-8")).decode("ascii")
+                        auth_header = "Proxy-Authorization: Basic " + token + "\r\n"
                     request = (
                         f"CONNECT {host}:443 HTTP/1.1\r\n"
-                        f"Host: {host}:443\r\nProxy-Connection: Keep-Alive\r\n\r\n"
+                        f"Host: {host}:443\r\n{auth_header}"
+                        f"Proxy-Connection: Keep-Alive\r\n\r\n"
                     )
                     raw.sendall(request.encode("ascii"))
                     response = b""
