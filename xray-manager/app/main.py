@@ -1,12 +1,152 @@
-from fastapi import FastAPI
+from __future__ import annotations
 
-app = FastAPI(
-    title="Xray Manager",
-    version="0.1.0",
-    description="NAS-hosted Xray and IPv6 pool management.",
-)
+import json
+import logging
+import os
+import secrets
+import socket
+import threading
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import yaml
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import PlainTextResponse
+
+from .core.pool import PoolRepository
+from .core.runtime_state import RuntimeState
+from .core.selector import choose_ip
+from .proxy.pac import PacBuilder
+from .proxy.config_builder import build_runtime_config
+from .services.xray_process import XrayProcess
+
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+log = logging.getLogger("xray-manager")
+
+
+class Manager:
+    def __init__(self) -> None:
+        self.settings = self._load_settings()
+        self.pools = PoolRepository()
+        self.state = RuntimeState()
+        self.xray = XrayProcess()
+        self.base_config_path = Path(os.getenv("XRAY_BASE_CONFIG", "/opt/xray-manager/config/base-outbound.json"))
+        self._rotation_lock = threading.Lock()
+
+    @staticmethod
+    def _load_settings() -> dict[str, Any]:
+        path = Path(os.getenv("XMAN_SETTINGS", "/opt/xray-manager/config/settings.yaml"))
+        if not path.exists():
+            path = Path("/opt/xray-manager/config/settings.example.yaml")
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
+        return data if isinstance(data, dict) else {}
+
+    def rotate(self, family: str) -> dict[str, Any]:
+        if family not in ("ipv60", "ipv6"):
+            raise ValueError("family must be ipv60 or ipv6")
+        if not self._rotation_lock.acquire(blocking=False):
+            raise RuntimeError("rotation already in progress")
+        try:
+            candidates = self.pools.list_candidates(family)
+            attempted: set[str] = set()
+            last_error = "no eligible candidate"
+            for _ in range(5):
+                try:
+                    candidate = choose_ip(candidates, attempted)
+                except LookupError:
+                    break
+                ip = candidate["ip"]
+                attempted.add(ip)
+                try:
+                    with socket.create_connection((ip, 443), timeout=2.5):
+                        pass
+                except OSError as exc:
+                    last_error = f"TCP 443 precheck failed: {type(exc).__name__}"
+                    self.pools.mark_result(family, ip, False)
+                    continue
+                if not self.base_config_path.is_file():
+                    raise FileNotFoundError("XRAY_BASE_CONFIG must point to a copied, known-good VLESS/VMess template")
+                base = json.loads(self.base_config_path.read_text(encoding="utf-8"))
+                proxy = self.settings.get("proxy", {})
+                auth = self.settings.get("credentials", {})
+                required = ("http_user", "http_password", "socks_user", "socks_password")
+                if any(not os.getenv("XMAN_" + key.upper()) and not auth.get(key) for key in required):
+                    raise RuntimeError("HTTP and SOCKS5 credentials must be configured before enabling listeners")
+                def secret(key: str) -> str:
+                    return os.getenv("XMAN_" + key.upper()) or str(auth[key])
+                built = build_runtime_config(
+                    base, ip, str(proxy.get("listen_host", "192.168.2.222")),
+                    int(proxy.get("http_port", 7890)), int(proxy.get("socks5_port", 7891)),
+                    secret("http_user"), secret("http_password"),
+                    secret("socks_user"), secret("socks_password"),
+                )
+                self.xray.apply(built)
+                self.state.set_active(family, ip, str(self.xray.config_path))
+                self.pools.mark_result(family, ip, True)
+                return {"ok": True, "family": family, "ip": ip, "xray": self.xray.status()}
+            raise RuntimeError(last_error)
+        finally:
+            self._rotation_lock.release()
+
+
+manager = Manager()
+
+
+def require_token(authorization: str | None = Header(default=None)) -> None:
+    expected = os.getenv("XMAN_API_TOKEN", "").strip()
+    supplied = authorization or ""
+    if not expected:
+        raise HTTPException(status_code=503, detail="XMAN_API_TOKEN is not configured")
+    if not supplied.startswith("Bearer ") or not secrets.compare_digest(supplied[7:], expected):
+        raise HTTPException(status_code=401, detail="invalid bearer token")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    log.info("Xray Manager API starting; Xray is not auto-started until rotation is requested")
+    yield
+    manager.xray.stop()
+
+
+app = FastAPI(title="Xray Manager", version="0.2.0",
+              description="NAS-hosted Xray runtime and IPv6 pool manager.", lifespan=lifespan)
 
 
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "service": "xray-manager"}
+
+
+@app.get("/api/v1/status", dependencies=[Depends(require_token)])
+async def status() -> dict[str, Any]:
+    proxy = manager.settings.get("proxy", {})
+    return {"active": manager.state.get(), "pools": manager.pools.counts(),
+            "xray": manager.xray.status(),
+            "access": {"http_port": int(proxy.get("http_port", 7890)),
+                       "socks5_port": int(proxy.get("socks5_port", 7891)), "pac_path": "/pac"}}
+
+
+@app.get("/api/v1/pools/{family}", dependencies=[Depends(require_token)])
+async def pool(family: str) -> dict[str, Any]:
+    try:
+        items = manager.pools.list_candidates(family)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"family": family, "count": len(items), "pool": items}
+
+
+@app.post("/api/v1/rotate/{family}", dependencies=[Depends(require_token)])
+async def rotate(family: str) -> dict[str, Any]:
+    try:
+        return manager.rotate(family)
+    except (ValueError, LookupError, FileNotFoundError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/pac", response_class=PlainTextResponse)
+async def pac() -> str:
+    proxy = manager.settings.get("proxy", {})
+    return PacBuilder(Path(os.getenv("GEO_DIR", "/opt/xray-manager/geo")),
+                      os.getenv("NAS_LAN_HOST", "192.168.2.222"),
+                      int(proxy.get("http_port", 7890))).render()
