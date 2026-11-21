@@ -84,5 +84,5 @@ over to this service yet.
 - Keep the legacy `ip-pool-manager` container running during development.
 - The old pool data mount is read-only; no source pool or SQLite data is changed.
 - Proxy ports are published only on NAS LAN address `192.168.2.222`.
-- Restrict unauthenticated TCP 7892 to the Android device at the NAS/router.
+- Restrict unauthenticated TCP 7577 to the Android device at the NAS/router.
 - Management APIs require `XMAN_API_TOKEN`.
