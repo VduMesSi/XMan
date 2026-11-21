@@ -17,6 +17,10 @@ class ProxyVerificationError(RuntimeError):
     pass
 
 
+class LocalProxyError(RuntimeError):
+    pass
+
+
 class XrayProcess:
     """Single-process supervisor with config validation, proxy verification and rollback."""
 
@@ -62,6 +66,11 @@ class XrayProcess:
 
     def _verify_proxy(self) -> bool:
         """Verify real proxied TLS/HTTP through the PAC-compatible local inbound."""
+        try:
+            with socket.create_connection(("127.0.0.1", self.verify_port), timeout=2):
+                pass
+        except OSError as exc:
+            raise LocalProxyError("Xray PAC inbound is not listening locally") from exc
         for host in ("www.gstatic.com", "www.google.com"):
             try:
                 with socket.create_connection(("127.0.0.1", self.verify_port), timeout=5) as raw:
