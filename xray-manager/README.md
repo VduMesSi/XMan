@@ -5,14 +5,13 @@ access methods, and one shared active IPv6 exit IP.
 
 ## Device access
 
-- Android: PAC URL `http://192.168.2.222:8000/pac`; PAC selects the PAC-only HTTP
-  inbound at `192.168.2.222:7577`.
+- Android: PAC URL `http://192.168.2.222:7577/pac`; the PAC directs proxy traffic to the shared HTTP inbound at `192.168.2.222:7578`.
 - iPad: authenticated HTTP proxy `192.168.2.222:7578` (HTTPS CONNECT).
 - Windows: authenticated SOCKS5 proxy `192.168.2.222:7579`.
 
-The PAC-only inbound has no proxy authentication because many system PAC clients
-cannot supply proxy credentials. Restrict TCP 7577 to the Android device's trusted
-LAN IP using the NAS/router firewall. Do not expose it to guest or WAN networks.
+The PAC file server on TCP 7577 is separate from Xray and does not proxy traffic.
+The PAC uses the authenticated HTTP proxy on TCP 7578; restrict access to both
+services to trusted LAN devices and do not expose them to WAN networks.
 All three inbounds share one Xray process and the same active IPv6 exit IP.
 
 ## Routing
@@ -56,7 +55,7 @@ LEGACY_DATA_PATH=/absolute/path/to/legacy-ip-pool-data
 
 ## Web dashboard
 
-Open `http://192.168.2.222:8000/` for pool status and manual exit rotation. The API token is held in the current browser tab session only.
+Open `http://192.168.2.222:8000/` for pool status and manual exit rotation. The PAC file is served separately at `http://192.168.2.222:7577/pac`. The API token is held in the current browser tab session only.
 
 ## API
 
@@ -67,7 +66,6 @@ Open `http://192.168.2.222:8000/` for pool status and manual exit rotation. The 
   selection, TCP/443 precheck, Xray config test, and apply with previous-config
   rollback.
 - `POST /api/v1/geo/update`: authenticated checksum-verified GeoIP/GeoSite update.
-- `GET /pac`: PAC file for LAN clients.
 
 On container boot the service attempts to restore the last-known-good runtime
 configuration, or activates the configured default pool. Automatic exit rotation
@@ -84,5 +82,5 @@ over to this service yet.
 - Keep the legacy `ip-pool-manager` container running during development.
 - The old pool data mount is read-only; no source pool or SQLite data is changed.
 - Proxy ports are published only on NAS LAN address `192.168.2.222`.
-- Restrict unauthenticated TCP 7577 to the Android device at the NAS/router.
+- TCP 7577 serves only the PAC file; TCP 7578 is the authenticated HTTP proxy and TCP 7579 is the authenticated SOCKS5 proxy.
 - Management APIs require `XMAN_API_TOKEN`.
