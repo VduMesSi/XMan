@@ -9,7 +9,6 @@ proxy:
   http_port: 7890
   socks5_port: 7891
   pac_http_port: 7892
-  pac_port: 8080
 
 credentials:
   # Use unique values; XMAN_HTTP_USER/PASSWORD and XMAN_SOCKS_USER/PASSWORD
@@ -29,5 +28,6 @@ routing:
   geo_assets_dir: /opt/xray-manager/geo
 
 runtime:
-  base_config_ipv60: /opt/xray-manager/config/base-outbound-ipv60.json\n  base_config_ipv6: /opt/xray-manager/config/base-outbound-ipv6.json
+  base_config_ipv60: /opt/xray-manager/config/base-outbound-ipv60.json
+  base_config_ipv6: /opt/xray-manager/config/base-outbound-ipv6.json
   xray_binary: /usr/local/bin/xray
