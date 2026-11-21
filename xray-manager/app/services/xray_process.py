@@ -91,6 +91,20 @@ class XrayProcess:
                 continue
         return False
 
+    def start_existing(self) -> bool:
+        """Restore the last committed runtime config after a container restart."""
+        with self._lock:
+            if not self.config_path.is_file():
+                return False
+            self._run_test(self.config_path)
+            if self.process is not None and self.process.poll() is None:
+                return self._verify_proxy()
+            self._start()
+            if not self._verify_proxy():
+                self._stop()
+                return False
+            return True
+
     def apply(self, config: dict[str, Any]) -> None:
         with self._lock:
             self.runtime_dir.mkdir(parents=True, exist_ok=True)
