@@ -25,7 +25,7 @@ routing:
   direct_domains: [geosite:cn]
   direct_ips: [geoip:private, geoip:cn]
   default_outbound: proxy
-  geo_assets_dir: /opt/xray-manager/geo
+  geo_assets_dir: /opt/xray-manager/geo/current
 
 runtime:
   base_config_ipv60: /opt/xray-manager/config/base-outbound-ipv60.json
