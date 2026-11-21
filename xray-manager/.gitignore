@@ -17,6 +17,7 @@ geo/*.txt
 geo/current
 geo/releases/
 *.log
+*.log.*
 *.sqlite
 *.sqlite3
 *.db
