@@ -71,7 +71,10 @@ configuration, or activates the configured default pool. Automatic exit rotation
 uses a randomized 1–6 hour interval; proxy health checks run every randomized
 8–20 minutes. WAN availability is checked before attributing failures to an IP.
 The legacy CFST scanning and pool-refresh scheduler has not yet been migrated.
-This service is not yet ready to replace the legacy production setup.
+The agreed SQLite quality-history import (including the 1,341 older IPv6 daily
+records) is also pending; this first increment reads only the current JSON pool
+snapshots and keeps Xray feedback in a separate overlay. Do not switch production
+over to this service yet.
 
 ## Safety and migration
 
