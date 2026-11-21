@@ -62,6 +62,10 @@ class XrayProcess:
 
     def _start(self) -> None:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        if self.log_path.is_file() and self.log_path.stat().st_size > 10 * 1024 * 1024:
+            rotated = self.log_path.with_suffix(".log.1")
+            rotated.unlink(missing_ok=True)
+            os.replace(self.log_path, rotated)
         self._log_handle = self.log_path.open("ab", buffering=0)
         try:
             self.process = subprocess.Popen(
