@@ -1,25 +1,74 @@
 # Xray Manager
 
-NAS-hosted, web-managed Xray gateway and IPv6 address-pool manager.
+NAS-hosted Xray management service. First release: one Xray process, three client
+access methods, and one shared active IPv6 exit IP.
 
 ## Device access
 
-- Android: PAC URL served by Xray Manager.
-- iPadOS: HTTP proxy with HTTPS CONNECT.
-- Windows: SOCKS5 proxy.
-- All three ingress methods share the same routing policy and managed Xray egress.
+- Android: PAC URL `http://192.168.2.222:8000/pac`; PAC selects the PAC-only HTTP
+  inbound at `192.168.2.222:7892`.
+- iPad: authenticated HTTP proxy `192.168.2.222:7890` (HTTPS CONNECT).
+- Windows: authenticated SOCKS5 proxy `192.168.2.222:7891`.
 
-## Routing baseline
+The PAC-only inbound has no proxy authentication because many system PAC clients
+cannot supply proxy credentials. Restrict TCP 7892 to the Android device's trusted
+LAN IP using the NAS/router firewall. Do not expose it to guest or WAN networks.
+All three inbounds share one Xray process and the same active IPv6 exit IP.
 
-1. Private/LAN destinations -> DIRECT.
-2. `geosite:cn` -> DIRECT.
-3. `geoip:cn` -> DIRECT.
-4. Remaining traffic -> PROXY.
+## Routing
 
-Android PAC implements domain-based selection; GeoIP fallback is enforced by the NAS-side Xray router for traffic that reaches the proxy. PAC cannot reliably perform IP geolocation.
+1. `geosite:cn` -> DIRECT.
+2. `geoip:private` and `geoip:cn` -> DIRECT.
+3. Remaining TCP/UDP -> the VLESS/VMess proxy outbound.
 
-## Development status
+The PAC file uses domain rules and optional IPv4 CIDR text lists. Xray performs
+the authoritative GeoIP/GeoSite routing for proxied traffic.
 
-This repository currently contains the initial project scaffold and architecture decisions. Runtime integration, pool migration, proxy listeners, PAC generation, and deployment are not yet implemented.
+## Before deployment
 
-See [architecture](docs/architecture.md) and [implementation plan](docs/implementation-plan.md).
+1. Supply a Linux Xray binary compatible with NAS CPU architecture at
+   `bin/xray`. Verify its version and config-test behavior.
+2. Copy a known-good legacy VLESS/VMess outbound config to
+   `config/base-outbound.json`. It must contain a tagged outbound with
+   `settings.vnext`. The manager preserves UUID, transport, TLS, SNI,
+   fingerprint, Host and flow settings, and only replaces vnext server addresses.
+   Never point to a file used by a running legacy process.
+3. Copy this example to `config/settings.yaml`; replace all `CHANGE_ME`
+   credentials with unique values, or use the corresponding `XMAN_HTTP_*`
+   and `XMAN_SOCKS_*` environment variables.
+4. Set a long random `XMAN_API_TOKEN` in a private `.env` file; do not commit it.
+5. Set `LEGACY_DATA_PATH` in `.env` to the old pool data directory. The
+   container mounts it read-only and reads
+   `ipv60/pool_state_ipv60.json` and `ipv6/pool_state_ipv6.json`. Feedback is
+   written separately to `data/pool-feedback.json`.
+6. Put Xray `geoip.dat` and `geosite.dat` in `geo/`. Optional PAC text
+   sources are `geo/geosite-cn.txt` and `geo/geoip-cn.txt`.
+
+Example private `.env` (use generated secrets, not these literal placeholders):
+
+```dotenv
+XMAN_API_TOKEN=replace-with-a-long-random-token
+LEGACY_DATA_PATH=/share/CACHEDEV1_DATA/Container/ip-pool/data
+```
+
+## API
+
+- `GET /health`: liveness only.
+- `GET /api/v1/status`: Bearer token required.
+- `GET /api/v1/pools/ipv60` and `/api/v1/pools/ipv6`: Bearer token required.
+- `POST /api/v1/rotate/ipv60` or `/api/v1/rotate/ipv6`: weighted candidate
+  selection, TCP/443 precheck, Xray config test, and apply with previous-config
+  rollback.
+- `GET /pac`: PAC file for LAN clients.
+
+Xray is not auto-started on container boot yet. Scheduled rotation and full
+proxy-level end-to-end verification are not implemented in this first code
+increment. The service is not yet ready to replace the legacy production setup.
+
+## Safety and migration
+
+- Keep the legacy `ip-pool-manager` container running during development.
+- The old pool data mount is read-only; no source pool or SQLite data is changed.
+- Proxy ports are published only on NAS LAN address `192.168.2.222`.
+- Restrict unauthenticated TCP 7892 to the Android device at the NAS/router.
+- Management APIs require `XMAN_API_TOKEN`.
