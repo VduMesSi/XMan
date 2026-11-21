@@ -120,6 +120,22 @@ class Manager:
         return min(max(random.lognormvariate(math.log(2.5 * 3600), 0.5),
                        3600), 6 * 3600)
 
+    def update_geo(self) -> dict[str, Any]:
+        result = self.geo.update()
+        if self.xray.config_path.is_file():
+            try:
+                self.xray.reload_existing()
+            except Exception:
+                previous = result.get("previous")
+                if previous:
+                    try:
+                        self.geo.activate(previous)
+                        self.xray.start_existing()
+                    except Exception:
+                        log.exception("Geo rollback or Xray restore failed")
+                raise
+        return result
+
     def rotate(self, family: str) -> dict[str, Any]:
         if family not in ("ipv60", "ipv6"):
             raise ValueError("family must be ipv60 or ipv6")
@@ -280,7 +296,7 @@ async def rotate(family: str) -> dict[str, Any]:
 @app.post("/api/v1/geo/update", dependencies=[Depends(require_token)])
 async def update_geo() -> dict[str, Any]:
     try:
-        return await asyncio.to_thread(manager.geo.update)
+        return await asyncio.to_thread(manager.update_geo)
     except Exception as exc:
         log.exception("Geo asset update failed")
         raise HTTPException(status_code=502, detail=f"Geo update failed: {type(exc).__name__}") from exc
