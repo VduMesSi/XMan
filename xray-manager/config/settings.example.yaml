@@ -27,6 +27,6 @@ routing:
   geo_assets_dir: /opt/xray-manager/geo/current
 
 runtime:
-  base_config_ipv60: /opt/xray-manager/config/base-outbound-ipv60.json
+  base_config_ipv60: /opt/xray-manager/config/config_CF1.json
   base_config_ipv6: /opt/xray-manager/config/base-outbound-ipv6.json
   xray_binary: /usr/local/bin/xray
