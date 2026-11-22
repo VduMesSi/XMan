@@ -18,6 +18,10 @@ class ProxyVerificationError(RuntimeError):
     pass
 
 
+class XrayRollbackError(RuntimeError):
+    """Raised when the previous Xray config cannot be restored and verified."""
+
+
 class LocalProxyError(RuntimeError):
     pass
 
@@ -197,11 +201,21 @@ class XrayProcess:
                     self._start()
                     if not self._verify_proxy():
                         raise ProxyVerificationError("Xray started but proxy end-to-end verification failed")
-                except Exception:
+                except Exception as activation_error:
                     self._stop()
                     if had_previous and backup.is_file():
-                        shutil.copy2(backup, self.config_path)
-                        self._start()
+                        try:
+                            shutil.copy2(backup, self.config_path)
+                            self._start()
+                            if not self._verify_proxy():
+                                raise RuntimeError("previous Xray config failed proxy verification after rollback")
+                        except Exception as rollback_error:
+                            self._stop()
+                            raise XrayRollbackError(
+                                "new Xray config activation failed "
+                                f"({activation_error}); previous config rollback failed "
+                                f"({rollback_error})"
+                            ) from rollback_error
                     else:
                         self.config_path.unlink(missing_ok=True)
                     raise

@@ -64,8 +64,14 @@ class PoolRepository:
             state = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {"ips": {}, "burned": {}, "meta": {}}
-        if not isinstance(state, dict) or not all(isinstance(state.get(k, {}), dict) for k in ("ips", "burned", "meta")):
-            raise ValueError(f"invalid pool state format: {path}")
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"invalid pool state JSON: {path}") from exc
+        required = ("ips", "burned", "meta")
+        if (
+            not isinstance(state, dict)
+            or any(key not in state or not isinstance(state[key], dict) for key in required)
+        ):
+            raise ValueError(f"invalid pool state format: {path}; expected dict fields: {', '.join(required)}")
         return state
 
     def list_candidates(self, family: str, now: float | None = None) -> list[dict[str, Any]]:

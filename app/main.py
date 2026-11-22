@@ -56,11 +56,21 @@ class Manager:
         return data if isinstance(data, dict) else {}
 
     @staticmethod
-    def wan_alive() -> bool:
-        # A WAN failure must never be reported as an exit-IP quality failure.
-        for host in ("1.1.1.1", "223.5.5.5"):
+    def wan_alive(address_family: int = socket.AF_INET6) -> bool:
+        """Probe WAN reachability using the same IP family as the managed exit."""
+        probes = {
+            socket.AF_INET: ("1.1.1.1", "223.5.5.5"),
+            socket.AF_INET6: ("2606:4700:4700::1111", "2001:4860:4860::8888"),
+        }
+        hosts = probes.get(address_family)
+        if hosts is None:
+            raise ValueError("address_family must be socket.AF_INET or socket.AF_INET6")
+        for host in hosts:
+            address = (host, 443, 0, 0) if address_family == socket.AF_INET6 else (host, 443)
             try:
-                with socket.create_connection((host, 443), timeout=2):
+                with socket.socket(address_family, socket.SOCK_STREAM) as conn:
+                    conn.settimeout(2)
+                    conn.connect(address)
                     return True
             except OSError:
                 continue
@@ -75,7 +85,7 @@ class Manager:
                 return True
         except Exception:
             log.exception("Could not restore previous Xray config")
-        if not self.wan_alive():
+        if not self.wan_alive(socket.AF_INET6):
             log.warning("WAN unavailable during bootstrap; preserving prior state without blaming an IP")
             return False
         try:
