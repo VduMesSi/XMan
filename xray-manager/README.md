@@ -6,7 +6,7 @@ access methods sharing one active IPv6 exit IP.
 ## Device access
 
 - iPad and other HTTP-proxy clients: authenticated HTTP proxy `192.168.2.222:7578` (HTTPS CONNECT).
-- Windows: authenticated SOCKS5 proxy `192.168.2.222:7579`.
+- Windows: unauthenticated SOCKS5 proxy `192.168.2.222:7579`.
 
 The standalone PAC deployment has been removed. Android PAC access is not currently
 supported by this deployment. PAC source code is retained for possible future use,
@@ -65,8 +65,8 @@ LEGACY_DATA_PATH=/absolute/path/to/legacy-ip-pool-data
 
 ## Web dashboard
 
-Open `http://192.168.2.222:8000/` for pool status and manual exit rotation.
-The API token is held in the current browser tab session only.
+Open `http://192.168.2.222:7580/` for pool status and manual exit rotation.
+The API token is held in the current browser tab session only. Management API/dashboard listens on TCP 7580.
 
 ## API
 
@@ -92,6 +92,6 @@ over to this service yet.
 - Keep the legacy `ip-pool-manager` container running during development.
 - The old pool data mount is read-only; no source pool or SQLite data is changed.
 - With host networking, NAS firewall rules must restrict management and proxy listener ports to trusted LAN devices.
-- TCP 7578 is the authenticated HTTP proxy and TCP 7579 is the authenticated SOCKS5 proxy. No PAC listener is deployed.
+- TCP 7580 is the management API/dashboard, TCP 7578 is the authenticated HTTP proxy, and TCP 7579 is the unauthenticated SOCKS5 proxy. No PAC listener is deployed.
 - Management APIs require `XMAN_API_TOKEN`.
 - Keep secrets out of Git; commit only example configuration.
