@@ -17,7 +17,7 @@ def vnext_outbounds(config: dict[str, Any]) -> list[dict[str, Any]]:
 def build_runtime_config(
     base: dict[str, Any], exit_ip: str, bind_host: str,
     http_port: int, socks_port: int,
-    http_user: str, http_password: str, socks_user: str, socks_password: str,
+    http_user: str, http_password: str,
 ) -> dict[str, Any]:
     """Clone the known-good proxy template; patch vnext IPs and add LAN inbounds."""
     config = copy.deepcopy(base)
@@ -59,8 +59,7 @@ def build_runtime_config(
         {
             "tag": "xman-socks", "listen": bind_host, "port": socks_port,
             "protocol": "socks",
-            "settings": {"auth": "password",
-                         "accounts": [{"user": socks_user, "pass": socks_password}], "udp": True},
+            "settings": {"auth": "noauth", "udp": True},
             "sniffing": copy.deepcopy(sniffing),
         },
     ])
