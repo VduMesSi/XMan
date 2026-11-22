@@ -59,10 +59,12 @@ class XrayRollbackTests(unittest.TestCase):
     def test_previous_config_is_restored_and_verified(self):
         with tempfile.TemporaryDirectory() as tmp:
             process = self._process_with_previous_config(Path(tmp))
-            with patch.object(process, "_run_test"), \\
-                 patch.object(process, "_stop"), \\
-                 patch.object(process, "_start"), \\
-                 patch.object(process, "_verify_proxy", side_effect=[False, True]) as verify:
+            with (
+                patch.object(process, "_run_test"),
+                patch.object(process, "_stop"),
+                patch.object(process, "_start"),
+                patch.object(process, "_verify_proxy", side_effect=[False, True]) as verify,
+            ):
                 with self.assertRaises(ProxyVerificationError):
                     process.apply({"candidate": True})
             self.assertEqual(json.loads(process.config_path.read_text()), {"previous": True})
@@ -71,10 +73,12 @@ class XrayRollbackTests(unittest.TestCase):
     def test_rollback_verification_failure_is_distinguished(self):
         with tempfile.TemporaryDirectory() as tmp:
             process = self._process_with_previous_config(Path(tmp))
-            with patch.object(process, "_run_test"), \\
-                 patch.object(process, "_stop"), \\
-                 patch.object(process, "_start"), \\
-                 patch.object(process, "_verify_proxy", return_value=False):
+            with (
+                patch.object(process, "_run_test"),
+                patch.object(process, "_stop"),
+                patch.object(process, "_start"),
+                patch.object(process, "_verify_proxy", return_value=False),
+            ):
                 with self.assertRaises(XrayRollbackError):
                     process.apply({"candidate": True})
 
