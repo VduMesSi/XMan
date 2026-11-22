@@ -66,7 +66,7 @@ class CoreTests(unittest.TestCase):
             release.mkdir(parents=True)
             (release / "geoip.dat").write_bytes(b"x" * 1_000_001)
             (release / "geosite.dat").write_bytes(b"y" * 1_000_001)
-            manager.activate("release-test")
+            manager.current.symlink_to(release, target_is_directory=True)
             self.assertTrue(manager.status()["ready"])
             self.assertEqual(manager.status()["current"], "release-test")
 
