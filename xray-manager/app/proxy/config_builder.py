@@ -19,7 +19,7 @@ def build_runtime_config(
     http_port: int, socks_port: int,
     http_user: str, http_password: str, socks_user: str, socks_password: str,
 ) -> dict[str, Any]:
-    """Clone the known-good proxy template; only patch vnext IPs and add LAN inbounds."""
+    """Clone the known-good proxy template; patch vnext IPs and add LAN inbounds."""
     config = copy.deepcopy(base)
     proxy_outbounds = vnext_outbounds(config)
     if not proxy_outbounds:
@@ -32,6 +32,18 @@ def build_runtime_config(
             if not isinstance(node, dict) or not node.get("address"):
                 raise ConfigError("invalid vnext node: missing address")
             node["address"] = exit_ip
+
+        # Xray WebSocket transport requires HTTP/1.1. Advertising h2 can make
+        # the peer negotiate HTTP/2, which the WebSocket transport cannot parse.
+        stream_settings = outbound.get("streamSettings")
+        if (isinstance(stream_settings, dict)
+                and stream_settings.get("network") == "ws"
+                and stream_settings.get("security") == "tls"):
+            tls_settings = stream_settings.get("tlsSettings")
+            if not isinstance(tls_settings, dict):
+                tls_settings = {}
+                stream_settings["tlsSettings"] = tls_settings
+            tls_settings["alpn"] = ["http/1.1"]
 
     # Do not carry over workstation-local listeners from the source template.
     inbounds = []
