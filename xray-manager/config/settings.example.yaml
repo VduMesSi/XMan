@@ -2,27 +2,28 @@ app:
   name: Xray Manager
   environment: development
   bind_host: 0.0.0.0
-  management_port: 8000
+  management_port: 7580
 
-network:
-  # Placeholder values; finalize after QNAP LAN and port validation.
-  http_proxy_port: 7890
-  socks5_proxy_port: 7891
-  pac_port: 8080
-  lan_only: true
+proxy:
+  listen_host: 0.0.0.0
+  http_port: 7578
+  socks5_port: 7579
+
+credentials:
+  # HTTP proxy credentials only; SOCKS5 listener uses no authentication.
+  http_user: CHANGE_ME_HTTP_USER
+  http_password: CHANGE_ME_HTTP_PASSWORD
 
 pools:
-  families:
-    - ipv60
-    - ipv6
-  # Runtime thresholds must be imported from and reconciled with the
-  # currently deployed NAS configuration before enabling scheduling.
+  families: [ipv60, ipv6]
 
 routing:
-  direct_domains:
-    - geosite:cn
-  direct_ips:
-    - geoip:private
-    - geoip:cn
+  direct_domains: [geosite:cn]
+  direct_ips: [geoip:private, geoip:cn]
   default_outbound: proxy
-  geo_assets_dir: /opt/xray-manager/geo
+  geo_assets_dir: /opt/xray-manager/geo/current
+
+runtime:
+  base_config_ipv60: /opt/xray-manager/config/config_CF1.json
+  base_config_ipv6: /opt/xray-manager/config/base-outbound-ipv6.json
+  xray_binary: /usr/local/bin/xray

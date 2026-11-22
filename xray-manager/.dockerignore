@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+config/settings.yaml
+config/base-outbound-*.json
+bin/xray
+data/
+geo/
+logs/
+tests/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.git/

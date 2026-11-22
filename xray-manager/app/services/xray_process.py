@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import json
+import base64
+import os
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+
+class ProxyVerificationError(RuntimeError):
+    pass
+
+
+class LocalProxyError(RuntimeError):
+    pass
+
+
+class XrayProcess:
+    """Single-process supervisor with config validation, proxy verification and rollback."""
+
+    def __init__(self, binary: str | None = None, runtime_dir: Path | None = None,
+                 verify_user: str | None = None, verify_password: str | None = None):
+        self.binary = binary or os.getenv("XRAY_BIN", "/usr/local/bin/xray")
+        self.runtime_dir = Path(runtime_dir or os.getenv("XMAN_RUNTIME_DIR", "/opt/xray-manager/runtime"))
+        self.config_path = self.runtime_dir / "config.json"
+        self.log_path = self.runtime_dir / "xray.log"
+        self.verify_port = int(os.getenv("XMAN_VERIFY_PORT", "7578"))
+        self.verify_user = verify_user if verify_user is not None else os.getenv("XMAN_VERIFY_USER", "")
+        self.verify_password = verify_password if verify_password is not None else os.getenv("XMAN_VERIFY_PASSWORD", "")
+        self.process: subprocess.Popen | None = None
+        self._log_handle = None
+        self._lock = threading.RLock()
+
+    def _run_test(self, candidate: Path) -> None:
+        if not Path(self.binary).is_file():
+            raise FileNotFoundError(f"Xray binary not found: {self.binary}")
+        result = subprocess.run(
+            [self.binary, "run", "-test", "-config", str(candidate)],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        if result.returncode:
+            raise RuntimeError((result.stderr or result.stdout or "Xray config test failed")[-3000:])
+
+    def _stop(self) -> None:
+        proc, self.process = self.process, None
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+        if self._log_handle is not None:
+            try:
+                self._log_handle.flush()
+                self._log_handle.close()
+            finally:
+                self._log_handle = None
+
+    def _start(self) -> None:
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        if self.log_path.is_file() and self.log_path.stat().st_size > 10 * 1024 * 1024:
+            rotated = self.log_path.with_suffix(".log.1")
+            rotated.unlink(missing_ok=True)
+            os.replace(self.log_path, rotated)
+        self._log_handle = self.log_path.open("ab", buffering=0)
+        try:
+            self.process = subprocess.Popen(
+                [self.binary, "run", "-config", str(self.config_path)],
+                cwd=str(self.runtime_dir),
+                stdout=self._log_handle, stderr=subprocess.STDOUT,
+            )
+        except Exception:
+            self._log_handle.close()
+            self._log_handle = None
+            raise
+        time.sleep(1)
+        if self.process.poll() is not None:
+            code = self.process.returncode
+            self.process = None
+            raise RuntimeError(f"Xray exited during startup (code={code}); inspect {self.log_path}")
+
+    def _verify_proxy(self) -> bool:
+        """Verify real proxied TLS/HTTP through the authenticated HTTP inbound."""
+        try:
+            with socket.create_connection(("127.0.0.1", self.verify_port), timeout=2):
+                pass
+        except OSError as exc:
+            raise LocalProxyError("Xray HTTP proxy inbound is not listening locally") from exc
+        for host in ("www.gstatic.com", "www.google.com"):
+            try:
+                with socket.create_connection(("127.0.0.1", self.verify_port), timeout=5) as raw:
+                    raw.settimeout(8)
+                    auth_header = ""
+                    if self.verify_user or self.verify_password:
+                        token = base64.b64encode((self.verify_user + ":" + self.verify_password).encode("utf-8")).decode("ascii")
+                        auth_header = "Proxy-Authorization: Basic " + token + "\r\n"
+                    request = (
+                        f"CONNECT {host}:443 HTTP/1.1\r\n"
+                        f"Host: {host}:443\r\n{auth_header}"
+                        f"Proxy-Connection: Keep-Alive\r\n\r\n"
+                    )
+                    raw.sendall(request.encode("ascii"))
+                    response = b""
+                    while b"\r\n\r\n" not in response and len(response) < 8192:
+                        chunk = raw.recv(1024)
+                        if not chunk:
+                            break
+                        response += chunk
+                    first_line = response.split(b"\r\n", 1)[0]
+                    if b" 200 " not in first_line:
+                        continue
+                    with ssl.create_default_context().wrap_socket(raw, server_hostname=host) as tls:
+                        tls.sendall(
+                            f"GET /generate_204 HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode("ascii")
+                        )
+                        status_line = tls.recv(256).split(b"\r\n", 1)[0]
+                        if b" 200 " in status_line or b" 204 " in status_line:
+                            return True
+            except (OSError, ssl.SSLError, TimeoutError):
+                continue
+        return False
+
+    def start_existing(self) -> bool:
+        """Restore the last committed runtime config after a container restart."""
+        with self._lock:
+            if not self.config_path.is_file():
+                return False
+            self._run_test(self.config_path)
+            if self.process is not None and self.process.poll() is None:
+                return self._verify_proxy()
+            try:
+                self._start()
+                if not self._verify_proxy():
+                    self._stop()
+                    return False
+                return True
+            except Exception:
+                self._stop()
+                raise
+
+    def restart_existing(self) -> bool:
+        """Force-restart the saved config after a local listener/process fault."""
+        with self._lock:
+            if not self.config_path.is_file():
+                return False
+            self._run_test(self.config_path)
+            self._stop()
+            try:
+                self._start()
+                if not self._verify_proxy():
+                    raise RuntimeError("Xray proxy verification failed after restart")
+                return True
+            except Exception:
+                self._stop()
+                raise
+
+    def reload_existing(self) -> bool:
+        """Restart the committed config so newly activated Geo assets are loaded."""
+        with self._lock:
+            if not self.config_path.is_file():
+                return False
+            self._run_test(self.config_path)
+            self._stop()
+            try:
+                self._start()
+                if not self._verify_proxy():
+                    raise RuntimeError("Xray failed verification after Geo asset reload")
+                return True
+            except Exception:
+                self._stop()
+                raise
+
+    def apply(self, config: dict[str, Any]) -> None:
+        with self._lock:
+            self.runtime_dir.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(prefix="xray-candidate-", suffix=".json", dir=self.runtime_dir)
+            os.close(fd)
+            candidate = Path(tmp_name)
+            backup = self.runtime_dir / "config.previous.json"
+            had_previous = self.config_path.is_file()
+            try:
+                candidate.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+                self._run_test(candidate)
+                if had_previous:
+                    shutil.copy2(self.config_path, backup)
+                self._stop()
+                os.replace(candidate, self.config_path)
+                try:
+                    self._start()
+                    if not self._verify_proxy():
+                        raise ProxyVerificationError("Xray started but proxy end-to-end verification failed")
+                except Exception:
+                    self._stop()
+                    if had_previous and backup.is_file():
+                        shutil.copy2(backup, self.config_path)
+                        self._start()
+                    else:
+                        self.config_path.unlink(missing_ok=True)
+                    raise
+            finally:
+                candidate.unlink(missing_ok=True)
+
+    def verify(self) -> bool:
+        with self._lock:
+            return self.process is not None and self.process.poll() is None and self._verify_proxy()
+
+    def status(self) -> dict[str, Any]:
+        proc = self.process
+        return {
+            "configured": self.config_path.is_file(),
+            "running": proc is not None and proc.poll() is None,
+            "pid": proc.pid if proc is not None and proc.poll() is None else None,
+            "binary": self.binary,
+            "log_file": str(self.log_path),
+        }
+
+    def stop(self) -> None:
+        with self._lock:
+            self._stop()

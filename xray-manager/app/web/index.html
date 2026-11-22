@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Xray Manager</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#111827;color:#e5e7eb}
+*{box-sizing:border-box}body{margin:0;padding:24px;max-width:980px;margin-inline:auto}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:17px;margin:0 0 14px}
+.sub{color:#9ca3af;margin:0 0 24px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.card{background:#1f2937;border:1px solid #374151;border-radius:12px;padding:18px;margin:14px 0}
+label{display:block;color:#9ca3af;font-size:13px;margin:12px 0 6px}
+input{width:100%;background:#111827;border:1px solid #4b5563;color:#fff;padding:10px;border-radius:7px}
+button{border:0;border-radius:7px;padding:10px 14px;background:#2563eb;color:white;font-weight:600;cursor:pointer;margin:8px 8px 0 0}
+button.secondary{background:#374151}button:disabled{opacity:.5;cursor:wait}
+pre{white-space:pre-wrap;word-break:break-word;background:#111827;border-radius:8px;padding:12px;color:#cbd5e1;min-height:60px}
+small,.muted{color:#9ca3af}.ok{color:#34d399}.bad{color:#f87171}
+</style>
+</head>
+<body>
+<h1>Xray Manager</h1>
+<p class="sub">NAS 统一代理管理 · 单一活动出口 · 双代理接入</p>
+<section class="card">
+<h2>管理认证</h2>
+<label for="token">API Bearer Token</label>
+<input id="token" type="password" autocomplete="off" placeholder="输入 XMAN_API_TOKEN">
+<button id="save">连接管理服务</button>
+<button id="clear" class="secondary">清除</button>
+<p id="connection" class="muted">尚未连接</p>
+</section>
+<div class="grid">
+<section class="card">
+<h2>Android · PAC</h2>
+<p>地址：<code id="pac"></code></p>
+<p class="muted">PAC 文件由独立服务提供；PAC 规则通过需认证的 HTTP 代理 192.168.2.222:7578 转发；Android PAC 客户端必须支持 HTTP 代理认证。请在 NAS/路由器防火墙限制代理来源设备。</p>
+</section>
+<section class="card">
+<h2>iPad · HTTP</h2>
+<p>地址：<code>192.168.2.222:7578</code></p>
+<p class="muted">支持 HTTPS CONNECT，需用户名和密码。</p>
+</section>
+<section class="card">
+<h2>Windows · SOCKS5</h2>
+<p>地址：<code>192.168.2.222:7579</code></p>
+<p class="muted">无需认证；建议客户端启用代理 DNS。</p>
+</section>
+</div>
+<section class="card">
+<h2>运行状态</h2>
+<button id="refresh">刷新状态</button>
+<pre id="status">等待连接</pre>
+</section>
+<section class="card">
+<h2>手动切换出口</h2>
+<p class="muted">切换前进行 TCP/443 检查，应用新配置并执行代理连通性验证；失败时尝试恢复上一个配置。</p>
+<button data-family="ipv60">从 ipv60 池切换</button>
+<button data-family="ipv6" class="secondary">从 ipv6 池切换</button>
+<pre id="action">尚未执行</pre>
+</section>
+<script>
+const $=id=>document.getElementById(id);
+$("pac").textContent="http://"+location.hostname+":7577/pac";
+$("token").value=sessionStorage.getItem("xman-token")||"";
+function auth(){return {"Authorization":"Bearer "+$("token").value};}
+async function api(path,options={}){
+ const r=await fetch(path,{...options,headers:{...auth(),...(options.headers||{})}});
+ const body=await r.text();let data;try{data=JSON.parse(body)}catch{data=body}
+ if(!r.ok)throw new Error(typeof data==="string"?data:(data.detail||r.statusText));
+ return data;
+}
+async function refresh(){
+ try{
+  const data=await api("/api/v1/status");
+  $("connection").textContent="管理服务已连接";$("connection").className="ok";
+  $("status").textContent=JSON.stringify(data,null,2);
+ }catch(e){$("connection").textContent="连接失败："+e.message;$("connection").className="bad";}
+}
+$("save").onclick=()=>{sessionStorage.setItem("xman-token",$("token").value);refresh();};
+$("clear").onclick=()=>{sessionStorage.removeItem("xman-token");$("token").value="";$("connection").textContent="认证已清除";};
+$("refresh").onclick=refresh;
+document.querySelectorAll("[data-family]").forEach(button=>{
+ button.onclick=async()=>{
+  const family=button.dataset.family;button.disabled=true;
+  $("action").textContent="正在切换 "+family+" ...";
+  try{$("action").textContent=JSON.stringify(await api("/api/v1/rotate/"+family,{method:"POST"}),null,2);await refresh();}
+  catch(e){$("action").textContent="切换失败："+e.message;}
+  finally{button.disabled=false;}
+ };
+});
+if($("token").value)refresh();
+</script>
+</body>
+</html>

@@ -10,6 +10,14 @@ data/*
 logs/*
 !logs/.gitkeep
 config/settings.yaml
+config/base-outbound-*.json
+bin/xray
+geo/*.dat
+geo/*.txt
+geo/current
+geo/releases/
+*.log
+*.log.*
 *.sqlite
 *.sqlite3
 *.db
