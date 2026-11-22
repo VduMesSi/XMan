@@ -179,7 +179,7 @@ class Manager:
                 if any(not (os.getenv("XMAN_" + key.upper()) or str(auth.get(key, "")).strip())
                        or str(os.getenv("XMAN_" + key.upper()) or auth.get(key, "")).startswith("CHANGE_ME")
                        for key in required):
-                    raise RuntimeError("Set unique HTTP and SOCKS5 credentials; CHANGE_ME placeholders are rejected")
+                    raise RuntimeError("Set unique HTTP proxy credentials; CHANGE_ME placeholders are rejected")
                 def secret(key: str) -> str:
                     return os.getenv("XMAN_" + key.upper()) or str(auth[key])
                 built = build_runtime_config(
