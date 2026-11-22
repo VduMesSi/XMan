@@ -34,7 +34,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/vdumesi/xman
+          images: ghcr.io/vdumessi/xman
           tags: |
             type=raw,value=feature-core-runtime
             type=sha,format=short,prefix=sha-
