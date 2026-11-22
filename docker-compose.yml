@@ -6,13 +6,10 @@ services:
     network_mode: host
     environment:
       TZ: Asia/Taipei
-      XMAN_DEFAULT_FAMILY: ${XMAN_DEFAULT_FAMILY:-ipv60}
       XMAN_SETTINGS: /opt/xray-manager/config/settings.yaml
       XMAN_API_TOKEN: ${XMAN_API_TOKEN:?set XMAN_API_TOKEN in .env}
       XRAY_BIN: /usr/local/bin/xray
       XRAY_LOCATION_ASSET: /opt/xray-manager/geo/current
-      XRAY_BASE_CONFIG_IPV60: /opt/xray-manager/config/config_CF1.json
-      XRAY_BASE_CONFIG_IPV6: /opt/xray-manager/config/config_G1.json
       LEGACY_DATA_DIR: /data
       XMAN_STATE_DIR: /opt/xray-manager/data
       XMAN_RUNTIME_DIR: /opt/xray-manager/data/runtime

@@ -26,11 +26,24 @@ class RuntimeState:
         with self._lock:
             return dict(self._data)
 
-    def set_active(self, family: str, ip: str, config_path: str) -> None:
+    def get_selected_config(self) -> str | None:
+        with self._lock:
+            value = self._data.get("selected_config")
+            return value if isinstance(value, str) else None
+
+    def set_selected_config(self, config_key: str) -> None:
+        with self._lock:
+            self._data["selected_config"] = config_key
+            self._data["updated_at"] = time.time()
+            self._data["revision"] = int(self._data.get("revision", 0)) + 1
+            self._save()
+
+    def set_active(self, family: str, ip: str, config_path: str, config_key: str) -> None:
         with self._lock:
             self._data.update({
                 "active_family": family, "active_ip": ip,
-                "config_path": config_path, "updated_at": time.time(),
+                "config_path": config_path, "config_key": config_key,
+                "selected_config": config_key, "updated_at": time.time(),
                 "revision": int(self._data.get("revision", 0)) + 1,
             })
             self._save()

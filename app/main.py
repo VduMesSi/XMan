@@ -28,6 +28,14 @@ from .services.geo_manager import GeoManager
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 log = logging.getLogger("xray-manager")
 
+CONFIG_OPTIONS = {
+    "cf1": ("ipv60", "config_CF1.json"),
+    "cf2": ("ipv60", "config_CF2.json"),
+    "g1": ("ipv6", "config_G1.json"),
+    "g2": ("ipv6", "config_G2.json"),
+}
+DEFAULT_CONFIG = "cf1"
+
 
 class Manager:
     def __init__(self) -> None:
@@ -40,9 +48,12 @@ class Manager:
             verify_password=os.getenv("XMAN_HTTP_PASSWORD") or str(credentials.get("http_password", "")),
         )
         self.geo = GeoManager()
-        self.base_config_paths = {
-            "ipv60": Path(os.getenv("XRAY_BASE_CONFIG_IPV60", "/opt/xray-manager/config/config_CF1.json")),
-            "ipv6": Path(os.getenv("XRAY_BASE_CONFIG_IPV6", "/opt/xray-manager/config/base-outbound-ipv6.json")),
+        config_dir = Path(os.getenv("XMAN_SETTINGS", "/opt/xray-manager/config/settings.yaml")).parent
+        self.config_paths = {
+            "cf1": Path(os.getenv("XRAY_BASE_CONFIG_IPV60", str(config_dir / "config_CF1.json"))),
+            "cf2": config_dir / "config_CF2.json",
+            "g1": Path(os.getenv("XRAY_BASE_CONFIG_IPV6", str(config_dir / "config_G1.json"))),
+            "g2": config_dir / "config_G2.json",
         }
         self._rotation_lock = threading.Lock()
         self.health_fail = 0
@@ -77,19 +88,21 @@ class Manager:
         return False
 
     def bootstrap(self) -> bool:
-        active = self.state.get()
-        family = active.get("active_family") or os.getenv("XMAN_DEFAULT_FAMILY", "ipv60")
-        try:
-            if self.xray.start_existing():
-                log.info("Restored last-known-good Xray config")
-                return True
-        except Exception:
-            log.exception("Could not restore previous Xray config")
+        saved_selection = self.state.get_selected_config()
+        selected = saved_selection or DEFAULT_CONFIG
+        family = CONFIG_OPTIONS[selected][0]
+        if saved_selection:
+            try:
+                if self.xray.start_existing():
+                    log.info("Restored last-known-good Xray config (%s)", selected)
+                    return True
+            except Exception:
+                log.exception("Could not restore previous Xray config")
         if not self.wan_alive(socket.AF_INET6):
             log.warning("WAN unavailable during bootstrap; preserving prior state without blaming an IP")
             return False
         try:
-            self.rotate(family)
+            self.rotate(family, selected)
             return True
         except Exception:
             log.exception("Initial Xray activation failed")
@@ -139,9 +152,8 @@ class Manager:
             except Exception:
                 log.exception("Could not restart the last-known-good Xray config")
 
-        active = self.state.get()
-        family = active.get("active_family") or os.getenv("XMAN_DEFAULT_FAMILY", "ipv60")
-        self.rotate(family)
+        selected = self.state.get_selected_config() or DEFAULT_CONFIG
+        self.rotate(CONFIG_OPTIONS[selected][0], selected)
         return True
 
     @staticmethod
@@ -150,9 +162,36 @@ class Manager:
         return min(max(random.lognormvariate(math.log(2.5 * 3600), 0.5),
                        3600), 6 * 3600)
 
-    def rotate(self, family: str) -> dict[str, Any]:
+    def list_configs(self) -> dict[str, Any]:
+        selected = self.state.get_selected_config() or DEFAULT_CONFIG
+        active = self.state.get()
+        return {
+            "selected": selected,
+            "configs": [
+                {"key": key, "family": family, "filename": filename,
+                 "available": self.config_paths[key].is_file(),
+                 "selected": key == selected,
+                 "active": key == active.get("config_key")}
+                for key, (family, filename) in CONFIG_OPTIONS.items()
+            ],
+        }
+
+    def activate_config(self, config_key: str) -> dict[str, Any]:
+        if config_key not in CONFIG_OPTIONS:
+            raise ValueError("config must be one of cf1, cf2, g1, g2")
+        family = CONFIG_OPTIONS[config_key][0]
+        result = self.rotate(family, config_key)
+        result["config"] = config_key
+        return result
+
+    def rotate(self, family: str, config_key: str | None = None) -> dict[str, Any]:
         if family not in ("ipv60", "ipv6"):
             raise ValueError("family must be ipv60 or ipv6")
+        if config_key is None:
+            selected = self.state.get_selected_config() or DEFAULT_CONFIG
+            config_key = selected if CONFIG_OPTIONS[selected][0] == family else ("cf1" if family == "ipv60" else "g1")
+        if config_key not in CONFIG_OPTIONS or CONFIG_OPTIONS[config_key][0] != family:
+            raise ValueError("config does not match the requested IP pool family")
         if not self.geo.status()["ready"]:
             raise RuntimeError("GeoIP/GeoSite data is not ready; update Geo assets before activating Xray")
         if not self._rotation_lock.acquire(blocking=False):
@@ -179,9 +218,9 @@ class Manager:
                         break
                     self.pools.mark_result(family, ip, False)
                     continue
-                base_path = self.base_config_paths[family]
+                base_path = self.config_paths[config_key]
                 if not base_path.is_file():
-                    raise FileNotFoundError(f"Missing {family} VLESS/VMess template: {base_path}")
+                    raise FileNotFoundError(f"Missing {config_key} VLESS/VMess template: {base_path}")
                 base = json.loads(base_path.read_text(encoding="utf-8"))
                 proxy = self.settings.get("proxy", {})
                 auth = self.settings.get("credentials", {})
@@ -206,9 +245,9 @@ class Manager:
                     self.pools.mark_result(family, ip, False)
                     last_error = "proxy end-to-end verification failed"
                     continue
-                self.state.set_active(family, ip, str(self.xray.config_path))
+                self.state.set_active(family, ip, str(self.xray.config_path), config_key)
                 self.pools.mark_result(family, ip, True)
-                return {"ok": True, "family": family, "ip": ip, "xray": self.xray.status()}
+                return {"ok": True, "family": family, "config": config_key, "ip": ip, "xray": self.xray.status()}
             raise RuntimeError(last_error)
         finally:
             self._rotation_lock.release()
@@ -244,8 +283,8 @@ async def rotation_scheduler() -> None:
                 log.exception("Proxy health recovery failed")
             next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
         if now >= next_rotation:
-            state = manager.state.get()
-            family = state.get("active_family") or os.getenv("XMAN_DEFAULT_FAMILY", "ipv60")
+            selected = manager.state.get_selected_config() or DEFAULT_CONFIG
+            family = CONFIG_OPTIONS[selected][0]
             try:
                 await asyncio.to_thread(manager.rotate, family)
                 next_rotation = time.monotonic() + manager.next_rotation_delay()
@@ -290,6 +329,19 @@ async def status() -> dict[str, Any]:
                        "socks5_port": int(proxy.get("socks5_port", 7579))}}
 
 
+@app.get("/api/v1/configs", dependencies=[Depends(require_token)])
+async def configs() -> dict[str, Any]:
+    return manager.list_configs()
+
+
+@app.post("/api/v1/configs/{config_key}/activate", dependencies=[Depends(require_token)])
+async def activate_config(config_key: str) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(manager.activate_config, config_key)
+    except (ValueError, LookupError, FileNotFoundError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @app.get("/api/v1/pools/{family}", dependencies=[Depends(require_token)])
 async def pool(family: str) -> dict[str, Any]:
     try:
@@ -302,6 +354,6 @@ async def pool(family: str) -> dict[str, Any]:
 @app.post("/api/v1/rotate/{family}", dependencies=[Depends(require_token)])
 async def rotate(family: str) -> dict[str, Any]:
     try:
-        return manager.rotate(family)
+        return await asyncio.to_thread(manager.rotate, family)
     except (ValueError, LookupError, FileNotFoundError, RuntimeError, OSError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
