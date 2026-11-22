@@ -1,68 +1,60 @@
 # Architecture
 
-## Goals
+## Deployment model
 
-- Run the management plane and Xray runtime on the QNAP NAS.
-- Keep the existing `ip-pool-manager` operational during migration.
-- Integrate the existing dual IPv6 pools (`ipv60` and `ipv6`) without depending on the legacy service API at runtime.
-- Expose HTTP, SOCKS5, and PAC access for three LAN devices.
-- Keep routing policy, egress selection, health checks, and IP rotation centrally managed.
+Xray Manager runs on the QNAP NAS as one management API/dashboard process supervising one Xray process. Both client inbounds use the same active IPv6 exit address and the same routing policy.
 
-## Device ingress
+The current deployment exposes:
 
-| Device | Ingress | Client-side configuration |
-|---|---|---|
-| Android | PAC | PAC URL hosted by NAS |
-| iPadOS | HTTP proxy | NAS address and HTTP port; HTTPS via CONNECT |
-| Windows | SOCKS5 | NAS address and SOCKS5 port |
+| Client | Protocol | NAS listener | Authentication |
+|---|---|---:|---|
+| iPad and HTTP-proxy clients | HTTP CONNECT | TCP 7578 | Username/password |
+| Windows and SOCKS5 clients | SOCKS5 | TCP 7579 | None |
+| Management dashboard/API | HTTP | TCP 7580 | Bearer token for management API |
 
-All ingress paths converge on the same managed routing and egress policy. Ingress
-listeners must be restricted by NAS firewall rules to trusted LAN devices and
-protected by per-device credentials or equivalent access controls.
+Android PAC access is intentionally out of scope. There is no PAC generator, PAC server, or TCP 7577 listener.
 
 ## Docker networking
 
-The main Xray Manager service uses host networking on the tested QNAP deployment
-because the Compose bridge network did not provide working outbound IPv6 connectivity
-for candidate TCP/443 checks. The PAC file server remains a separate bridge-network
-service. Host networking removes Docker port-publishing isolation, so firewall
-restrictions are required.
+The main service uses Docker host networking on the tested QNAP deployment because the Compose bridge network did not provide working outbound IPv6 connectivity for candidate TCP/443 checks. The listeners bind directly to the NAS network stack; Docker port publishing is not used.
+
+Host networking removes Docker port-publishing isolation. NAS firewall rules must therefore restrict TCP 7578, 7579, and 7580 to trusted LAN clients. SOCKS5 has no authentication and must not be exposed to untrusted networks.
 
 ## Routing baseline
 
-1. Private and LAN destinations: DIRECT.
-2. `geosite:cn`: DIRECT.
-3. `geoip:cn`: DIRECT.
-4. Remaining traffic: PROXY.
+The application generates the routing rules in `app/proxy/config_builder.py`:
 
-The Xray router is authoritative for GeoIP and GeoSite routing. Android PAC is a
-domain-based approximation generated from the same policy; PAC does not provide a
-reliable GeoIP lookup. DNS behavior must be designed and tested to avoid inconsistent
-routing and DNS leaks.
+1. `geosite:cn` -> DIRECT.
+2. `geoip:private` and `geoip:cn` -> DIRECT.
+3. Remaining TCP/UDP -> the selected VLESS/VMess proxy outbound.
+
+These rules are currently fixed in code; the example YAML does not expose routing overrides. GeoIP and GeoSite assets are provisioned locally and checked by `GeoManager`; Xray Manager does not download or update them.
 
 ## Core components
 
-- Web/API management plane.
-- Pool repository and SQLite quality history.
-- IPv6 candidate selector and active-egress protection.
-- Xray process supervisor and configuration validator.
-- Health monitor with WAN/Xray/egress fault attribution.
-- Rotation scheduler with backoff and rollback.
-- HTTP and SOCKS5 ingress.
-- PAC generator and static file service.
-- Local GeoIP/GeoSite asset validation; Geo assets are provisioned outside Xray Manager.
+- `app/main.py`: FastAPI management endpoints, bootstrap, health checks, and rotation scheduler.
+- `app/core/pool.py`: read-only legacy JSON pool snapshots plus a separate feedback overlay.
+- `app/core/selector.py`: weighted candidate selection.
+- `app/core/runtime_state.py`: persisted active-family/IP state.
+- `app/proxy/config_builder.py`: generates HTTP and SOCKS5 inbounds and fixed routing rules from the selected outbound template.
+- `app/services/xray_process.py`: Xray process supervision, config testing, proxy verification, and rollback.
+- `app/services/geo_manager.py`: validates locally provisioned GeoIP/GeoSite files.
+- `app/web/index.html`: browser dashboard for status and manual pool rotation.
 
-## Migration safety
+The example YAML currently configures only proxy bind/ports and HTTP credentials. Management/API ports, pool families, routing rules, Geo asset paths, Xray binary path, and outbound template paths are supplied by application defaults or environment variables rather than YAML settings.
 
-- Do not modify or stop the legacy `ip-pool-manager` during development.
-- Copy source data; never move or delete the legacy data during migration.
-- Verify schema, row counts, checksums, and representative pool results before cutover.
-- Protect addresses referenced by active Xray outbounds until a safe replacement is applied.
-- Test IPv6 connectivity on the target QNAP host before enabling candidate activation.
+## Current migration boundary
+
+- The legacy `ip-pool-manager` remains operational during development.
+- Source pool JSON is mounted read-only; feedback is written to a separate overlay.
+- SQLite quality-history import, including the 1,341 older IPv6 daily records, is not yet migrated.
+- Legacy CFST scanning and pool-refresh scheduling are not yet migrated.
+- Production cutover remains pending QNAP validation and explicit acceptance.
 
 ## Security
 
-- No public-WAN listener by design; enforce this with NAS firewall rules.
-- Separate management access from proxy ingress.
-- Per-device credentials, revocation, and least-privilege access.
-- Keep secrets out of Git; provide example configuration only.
+- Keep management and proxy listeners restricted to trusted LAN clients using NAS firewall rules.
+- HTTP proxy access requires its configured username/password.
+- SOCKS5 is unauthenticated; limit its source addresses at the NAS firewall.
+- Management API endpoints require `XMAN_API_TOKEN`.
+- Keep secrets out of Git; commit example configuration only.
