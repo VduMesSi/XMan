@@ -46,7 +46,6 @@ The example private `.env` contains:
 ```dotenv
 XMAN_API_TOKEN=replace-with-a-long-random-token
 LEGACY_DATA_PATH=/absolute/path/to/legacy-ip-pool-data
-XMAN_DEFAULT_FAMILY=ipv60
 ```
 
 ## Web dashboard
