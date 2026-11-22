@@ -1,6 +1,6 @@
 services:
   xray-manager:
-    image: ghcr.nju.edu.cn/vdumesi/xman:latest
+    image: ghcr.nju.edu.cn/vdumessi/xman:latest
     container_name: xray-manager
     restart: unless-stopped
     network_mode: host
