@@ -13,8 +13,19 @@ The PAC file server on TCP 7577 is separate from Xray and does not proxy traffic
 The PAC uses the authenticated HTTP proxy on TCP 7578; the Android PAC client must
 support HTTP proxy authentication (Basic). If its PAC implementation cannot provide
 credentials, this shared authenticated-inbound design will not work on that client.
-Restrict access to both services to trusted LAN devices and do not expose them to WAN networks.
 All three inbounds share one Xray process and the same active IPv6 exit IP.
+
+## Docker networking on QNAP
+
+The main `xray-manager` service uses Docker host networking (`network_mode: host`).
+This is required on the tested QNAP setup because the default Compose bridge network
+did not provide working outbound IPv6 connectivity for the TCP/443 candidate precheck.
+With host networking, do not configure a `ports:` section for the main service:
+its listeners bind directly on the NAS network stack.
+
+The separate `xray-manager-pac` service remains on the Compose bridge network and
+publishes TCP 7577 on `192.168.2.222`. Keep the NAS firewall restricted to trusted
+LAN clients: host-network listeners are not isolated by Docker port publishing.
 
 ## Routing
 
@@ -29,9 +40,9 @@ the authoritative GeoIP/GeoSite routing for proxied traffic.
 
 1. Supply a Linux Xray binary compatible with NAS CPU architecture at
    `bin/xray`. Verify its version and config-test behavior.
-2. Copy two known-good legacy VLESS/VMess outbound configs:
-   - `config/base-outbound-ipv60.json`: the CF1/CF2 outbound template.
-   - `config/base-outbound-ipv6.json`: the non-CF outbound template.
+2. Supply the two known-good VLESS/VMess outbound templates:
+   - `config/config_CF1.json`: the CF1/CF2 template used by the `ipv60` pool.
+   - `config/base-outbound-ipv6.json`: the non-CF template used by the `ipv6` pool.
    Each must contain a tagged outbound with `settings.vnext`. The manager
    preserves UUID, transport, TLS, SNI, fingerprint, Host and flow settings,
    and only replaces vnext server addresses. Never point to a live legacy file.
@@ -83,6 +94,7 @@ over to this service yet.
 
 - Keep the legacy `ip-pool-manager` container running during development.
 - The old pool data mount is read-only; no source pool or SQLite data is changed.
-- Proxy ports are published only on NAS LAN address `192.168.2.222`.
+- With host networking, NAS firewall rules must restrict management and proxy listener ports to trusted LAN devices.
 - TCP 7577 serves only the PAC file; TCP 7578 is the authenticated HTTP proxy and TCP 7579 is the authenticated SOCKS5 proxy.
 - Management APIs require `XMAN_API_TOKEN`.
+- Keep secrets out of Git; commit only example configuration.
