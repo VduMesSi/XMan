@@ -5,7 +5,11 @@ on:
     branches:
       - main
     paths:
-      - "xray-manager/**"
+      - "app/**"
+      - "config/**"
+      - "Dockerfile"
+      - "requirements.txt"
+      - ".dockerignore"
       - ".github/workflows/docker-build.yml"
   workflow_dispatch:
 
@@ -42,8 +46,8 @@ jobs:
       - name: Build and publish linux/amd64 image
         uses: docker/build-push-action@v6
         with:
-          context: ./xray-manager
-          file: ./xray-manager/Dockerfile
+          context: .
+          file: ./Dockerfile
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
