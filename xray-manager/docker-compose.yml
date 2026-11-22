@@ -1,6 +1,6 @@
 services:
   xray-manager:
-    image: ghcr.io/vdumesi/xman:feature-core-runtime
+    image: ghcr.nju.edu.cn/vdumesi/xman:feature-core-runtime
     container_name: xray-manager
     restart: unless-stopped
     environment:
@@ -33,7 +33,7 @@ services:
       - no-new-privileges:true
 
   xray-manager-pac:
-    image: ghcr.io/vdumesi/xman:feature-core-runtime
+    image: ghcr.nju.edu.cn/vdumesi/xman:feature-core-runtime
     container_name: xray-manager-pac
     restart: unless-stopped
     command: ["uvicorn", "app.pac_server:app", "--host", "0.0.0.0", "--port", "7577"]
