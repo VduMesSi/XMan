@@ -41,7 +41,7 @@ class Manager:
         )
         self.geo = GeoManager()
         self.base_config_paths = {
-            "ipv60": Path(os.getenv("XRAY_BASE_CONFIG_IPV60", "/opt/xray-manager/config/base-outbound-ipv60.json")),
+            "ipv60": Path(os.getenv("XRAY_BASE_CONFIG_IPV60", "/opt/xray-manager/config/config_CF1.json")),
             "ipv6": Path(os.getenv("XRAY_BASE_CONFIG_IPV6", "/opt/xray-manager/config/base-outbound-ipv6.json")),
         }
         self._rotation_lock = threading.Lock()
@@ -296,5 +296,3 @@ async def rotate(family: str) -> dict[str, Any]:
         return manager.rotate(family)
     except (ValueError, LookupError, FileNotFoundError, RuntimeError, OSError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
