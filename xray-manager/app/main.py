@@ -175,7 +175,7 @@ class Manager:
                 base = json.loads(base_path.read_text(encoding="utf-8"))
                 proxy = self.settings.get("proxy", {})
                 auth = self.settings.get("credentials", {})
-                required = ("http_user", "http_password", "socks_user", "socks_password")
+                required = ("http_user", "http_password")
                 if any(not (os.getenv("XMAN_" + key.upper()) or str(auth.get(key, "")).strip())
                        or str(os.getenv("XMAN_" + key.upper()) or auth.get(key, "")).startswith("CHANGE_ME")
                        for key in required):
@@ -186,7 +186,6 @@ class Manager:
                     base, ip, str(proxy.get("listen_host", "0.0.0.0")),
                     int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
                     secret("http_user"), secret("http_password"),
-                    secret("socks_user"), secret("socks_password"),
                 )
                 try:
                     self.xray.apply(built)
@@ -276,9 +275,9 @@ async def status() -> dict[str, Any]:
     proxy = manager.settings.get("proxy", {})
     return {"active": manager.state.get(), "pools": manager.pools.counts(),
             "xray": manager.xray.status(), "geo": manager.geo.status(),
-            "access": {"http_port": int(proxy.get("http_port", 7578)),
-                       "socks5_port": int(proxy.get("socks5_port", 7579)),
-                       "pac_url": f"http://{os.getenv('NAS_LAN_HOST', '192.168.2.222')}:7577/pac"}}
+            "access": {"api_port": 7580,
+                       "http_port": int(proxy.get("http_port", 7578)),
+                       "socks5_port": int(proxy.get("socks5_port", 7579))}}
 
 
 @app.get("/api/v1/pools/{family}", dependencies=[Depends(require_token)])
