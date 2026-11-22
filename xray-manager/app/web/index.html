@@ -52,11 +52,6 @@ small,.muted{color:#9ca3af}.ok{color:#34d399}.bad{color:#f87171}
 <pre id="status">等待连接</pre>
 </section>
 <section class="card">
-<h2>GeoIP / GeoSite 数据</h2>
-<button id="geoUpdate" class="secondary">检查并更新 Geo 数据</button>
-<pre id="geoResult">Geo 数据状态见运行状态</pre>
-</section>
-<section class="card">
 <h2>手动切换出口</h2>
 <p class="muted">切换前进行 TCP/443 检查，应用新配置并执行代理连通性验证；失败时尝试恢复上一个配置。</p>
 <button data-family="ipv60">从 ipv60 池切换</button>
@@ -84,12 +79,6 @@ async function refresh(){
 $("save").onclick=()=>{sessionStorage.setItem("xman-token",$("token").value);refresh();};
 $("clear").onclick=()=>{sessionStorage.removeItem("xman-token");$("token").value="";$("connection").textContent="认证已清除";};
 $("refresh").onclick=refresh;
-$("geoUpdate").onclick=async()=>{
- const b=$("geoUpdate");b.disabled=true;$("geoResult").textContent="正在下载并校验 GeoIP/GeoSite ...";
- try{$("geoResult").textContent=JSON.stringify(await api("/api/v1/geo/update",{method:"POST"}),null,2);await refresh();}
- catch(e){$("geoResult").textContent="更新失败："+e.message;}
- finally{b.disabled=false;}
-};
 document.querySelectorAll("[data-family]").forEach(button=>{
  button.onclick=async()=>{
   const family=button.dataset.family;button.disabled=true;
