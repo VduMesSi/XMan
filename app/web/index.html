@@ -47,10 +47,15 @@ small,.muted{color:#9ca3af}.ok{color:#34d399}.bad{color:#f87171}
 <pre id="status">等待连接</pre>
 </section>
 <section class="card">
-<h2>手动切换出口</h2>
-<p class="muted">切换前进行 TCP/443 检查，应用新配置并执行代理连通性验证；失败时尝试恢复上一个配置。</p>
-<button data-family="ipv60">从 ipv60 池切换</button>
-<button data-family="ipv6" class="secondary">从 ipv6 池切换</button>
+<h2>Config 选择</h2>
+<p class="muted">选择后立即从对应 IP 池重新选取 IP，应用对应配置。切换成功后会记住选择，Docker 重启后自动恢复。</p>
+<p>当前选择：<strong id="selected-config">读取中</strong></p>
+<h3>CF · ipv60 池</h3>
+<button data-config="cf1">cf1</button>
+<button data-config="cf2" class="secondary">cf2</button>
+<h3>G · ipv6 池</h3>
+<button data-config="g1" class="secondary">g1</button>
+<button data-config="g2" class="secondary">g2</button>
 <pre id="action">尚未执行</pre>
 </section>
 <script>
@@ -66,18 +71,26 @@ async function api(path,options={}){
 async function refresh(){
  try{
   const data=await api("/api/v1/status");
+  const configs=await api("/api/v1/configs");
   $("connection").textContent="管理服务已连接";$("connection").className="ok";
+  $("selected-config").textContent=configs.selected;
+  document.querySelectorAll("[data-config]").forEach(button=>{
+   const item=configs.configs.find(x=>x.key===button.dataset.config);
+   button.disabled=!item||!item.available;
+   button.classList.toggle("secondary",!item||!item.selected);
+   button.title=item&&!item.available?"NAS 配置文件不存在":"";
+  });
   $("status").textContent=JSON.stringify(data,null,2);
  }catch(e){$("connection").textContent="连接失败："+e.message;$("connection").className="bad";}
 }
 $("save").onclick=()=>{sessionStorage.setItem("xman-token",$("token").value);refresh();};
 $("clear").onclick=()=>{sessionStorage.removeItem("xman-token");$("token").value="";$("connection").textContent="认证已清除";};
 $("refresh").onclick=refresh;
-document.querySelectorAll("[data-family]").forEach(button=>{
+document.querySelectorAll("[data-config]").forEach(button=>{
  button.onclick=async()=>{
-  const family=button.dataset.family;button.disabled=true;
-  $("action").textContent="正在切换 "+family+" ...";
-  try{$("action").textContent=JSON.stringify(await api("/api/v1/rotate/"+family,{method:"POST"}),null,2);await refresh();}
+  const key=button.dataset.config;button.disabled=true;
+  $("action").textContent="正在切换到 "+key+" ...";
+  try{$("action").textContent=JSON.stringify(await api("/api/v1/configs/"+key+"/activate",{method:"POST"}),null,2);await refresh();}
   catch(e){$("action").textContent="切换失败："+e.message;}
   finally{button.disabled=false;}
  };
