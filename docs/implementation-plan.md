@@ -17,26 +17,26 @@
 ## Phase 2 — Xray runtime and health
 
 - Xray subprocess supervision and configuration validation.
-- Atomic config apply with rollback.
-- TCP preflight and distinct WAN, process, and egress health attribution.
+- Atomic config apply with rollback and post-rollback proxy verification.
+- TCP preflight and distinct IPv6 WAN, process, and egress health attribution.
 - Rotation scheduler, retry/backoff, and quality feedback.
 
-## Phase 3 — Device ingress and routing
+## Phase 3 — Client ingress and routing
 
-- HTTP CONNECT ingress for iPadOS.
-- SOCKS5 ingress for Windows.
-- Generated PAC for Android.
-- GeoIP/GeoSite routing, DNS behavior, and rule asset updates.
+- HTTP CONNECT ingress for iPadOS and compatible HTTP-proxy clients.
+- Unauthenticated SOCKS5 ingress for Windows and compatible clients.
+- GeoIP/GeoSite routing and DNS behavior validation.
+- Android PAC support is excluded from the current deployment; PAC generation and server code were removed.
 
-## Phase 4 — Web console and device management
+## Phase 4 — Web console
 
-- System status, pool status, active egress, rotation, and health.
-- Per-device credentials, enable/disable, and connection telemetry.
-- PAC URL and client configuration display.
+- System status, pool status, active egress, manual rotation, and health.
+- Keep the dashboard aligned with the actual deployed HTTP/SOCKS5 listeners and management API.
 
 ## Phase 5 — QNAP validation and cutover
 
 - Validate container IPv6 egress and inbound LAN reachability.
-- Load and stability tests with the three target devices.
+- Load and stability tests with the supported client devices.
 - Compare pool behavior with the legacy service.
+- Complete SQLite quality-history migration and validate row counts/checksums.
 - Cut over only after explicit acceptance; retain a tested rollback path.
