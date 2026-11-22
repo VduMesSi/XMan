@@ -3,6 +3,7 @@ services:
     image: ghcr.nju.edu.cn/vdumesi/xman:feature-core-runtime
     container_name: xray-manager
     restart: unless-stopped
+    network_mode: host
     environment:
       TZ: Asia/Taipei
       XMAN_DEFAULT_FAMILY: ${XMAN_DEFAULT_FAMILY:-ipv60}
@@ -10,17 +11,13 @@ services:
       XMAN_API_TOKEN: ${XMAN_API_TOKEN:?set XMAN_API_TOKEN in .env}
       XRAY_BIN: /usr/local/bin/xray
       XRAY_LOCATION_ASSET: /opt/xray-manager/geo/current
-      XRAY_BASE_CONFIG_IPV60: /opt/xray-manager/config/base-outbound-ipv60.json
+      XRAY_BASE_CONFIG_IPV60: /opt/xray-manager/config/config_CF1.json
       XRAY_BASE_CONFIG_IPV6: /opt/xray-manager/config/base-outbound-ipv6.json
       LEGACY_DATA_DIR: /data
       XMAN_STATE_DIR: /opt/xray-manager/data
       XMAN_RUNTIME_DIR: /opt/xray-manager/data/runtime
       GEO_DIR: /opt/xray-manager/geo
       NAS_LAN_HOST: 192.168.2.222
-    ports:
-      - "192.168.2.222:8000:8000"
-      - "192.168.2.222:7578:7578"
-      - "192.168.2.222:7579:7579"
     volumes:
       - ${LEGACY_DATA_PATH:?set LEGACY_DATA_PATH}:/data:ro
       - ./config:/opt/xray-manager/config:ro
