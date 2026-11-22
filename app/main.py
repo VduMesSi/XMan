@@ -88,16 +88,16 @@ class Manager:
         return False
 
     def bootstrap(self) -> bool:
-        selected = self.state.get_selected_config() or DEFAULT_CONFIG
+        saved_selection = self.state.get_selected_config()
+        selected = saved_selection or DEFAULT_CONFIG
         family = CONFIG_OPTIONS[selected][0]
-        try:
-            if self.xray.start_existing():
-                if not self.state.get_selected_config():
-                    self.state.set_selected_config(selected)
-                log.info("Restored last-known-good Xray config (%s)", selected)
-                return True
-        except Exception:
-            log.exception("Could not restore previous Xray config")
+        if saved_selection:
+            try:
+                if self.xray.start_existing():
+                    log.info("Restored last-known-good Xray config (%s)", selected)
+                    return True
+            except Exception:
+                log.exception("Could not restore previous Xray config")
         if not self.wan_alive(socket.AF_INET6):
             log.warning("WAN unavailable during bootstrap; preserving prior state without blaming an IP")
             return False
