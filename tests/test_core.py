@@ -74,6 +74,5 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(picked["ip"], "2606:4700::1")
 
 
-
 if __name__ == "__main__":
     unittest.main()
