@@ -2,7 +2,7 @@ app:
   name: Xray Manager
   environment: development
   bind_host: 0.0.0.0
-  management_port: 8000
+  management_port: 7580
 
 proxy:
   listen_host: 0.0.0.0
@@ -10,12 +10,9 @@ proxy:
   socks5_port: 7579
 
 credentials:
-  # Use unique values; XMAN_HTTP_USER/PASSWORD and XMAN_SOCKS_USER/PASSWORD
-  # environment variables take precedence.
+  # HTTP proxy credentials only; SOCKS5 listener uses no authentication.
   http_user: CHANGE_ME_HTTP_USER
   http_password: CHANGE_ME_HTTP_PASSWORD
-  socks_user: CHANGE_ME_SOCKS_USER
-  socks_password: CHANGE_ME_SOCKS_PASSWORD
 
 pools:
   families: [ipv60, ipv6]
