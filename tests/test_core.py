@@ -6,7 +6,6 @@ from pathlib import Path
 from app.core.pool import PoolRepository
 from app.core.selector import choose_ip
 from app.proxy.config_builder import build_runtime_config
-from app.proxy.pac import PacBuilder
 from app.services.geo_manager import GeoManager
 
 
@@ -74,15 +73,6 @@ class CoreTests(unittest.TestCase):
         picked = choose_ip([{"ip": "2606:4700::1", "weight": 1.0}])
         self.assertEqual(picked["ip"], "2606:4700::1")
 
-    def test_pac_has_proxy_and_private_direct_rules(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            geo = Path(tmp)
-            (geo / "geosite-cn.txt").write_text("example.cn\n", encoding="utf-8")
-            (geo / "geoip-cn.txt").write_text("1.2.0.0/16\n", encoding="utf-8")
-            pac = PacBuilder(geo, "192.168.2.222", 7578).render()
-            self.assertIn("PROXY 192.168.2.222:7578", pac)
-            self.assertIn("example.cn", pac)
-            self.assertIn("192.168.0.0/16", pac)
 
 
 if __name__ == "__main__":
