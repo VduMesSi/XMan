@@ -31,7 +31,7 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), before)
             self.assertTrue((state_dir / "pool-feedback.json").is_file())
 
-    def test_config_builder_reuses_proxy_template_and_adds_two_authenticated_inbounds(self):
+    def test_config_builder_reuses_proxy_template_and_adds_http_auth_and_noauth_socks(self):
         base = {
             "inbounds": [{"tag": "old-workstation-local", "listen": "127.0.0.1", "port": 10808, "protocol": "socks"}],
             "outbounds": [{
@@ -43,14 +43,19 @@ class CoreTests(unittest.TestCase):
             }],
         }
         built = build_runtime_config(base, "2606:4700::1234", "192.168.2.222", 7578, 7579,
-                                     "httpuser", "httppass", "socksuser", "sockspass")
+                                     "httpuser", "httppass")
         node = built["outbounds"][0]["settings"]["vnext"][0]
         self.assertEqual(node["address"], "2606:4700::1234")
         self.assertEqual(built["outbounds"][0]["streamSettings"]["tlsSettings"]["serverName"], "example.com")
+        self.assertEqual(built["outbounds"][0]["streamSettings"]["tlsSettings"]["alpn"], ["http/1.1"])
         self.assertEqual({item["tag"] for item in built["inbounds"]}, {"xman-http", "xman-socks"})
         self.assertEqual({item["port"] for item in built["inbounds"]}, {7578, 7579})
         self.assertNotIn(7577, {item["port"] for item in built["inbounds"]})
         self.assertNotIn("old-workstation-local", {item["tag"] for item in built["inbounds"]})
+        socks = next(item for item in built["inbounds"] if item["tag"] == "xman-socks")
+        self.assertEqual(socks["settings"], {"auth": "noauth", "udp": True})
+        http = next(item for item in built["inbounds"] if item["tag"] == "xman-http")
+        self.assertEqual(http["settings"]["accounts"], [{"user": "httpuser", "pass": "httppass"}])
         self.assertEqual(built["routing"]["rules"][0]["domain"], ["geosite:cn"])
 
     def test_geo_release_switch_is_atomic_and_validated(self):
