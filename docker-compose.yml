@@ -17,7 +17,6 @@ services:
       XMAN_STATE_DIR: /opt/xray-manager/data
       XMAN_RUNTIME_DIR: /opt/xray-manager/data/runtime
       GEO_DIR: /opt/xray-manager/geo
-      NAS_LAN_HOST: 192.168.2.222
     volumes:
       - ${LEGACY_DATA_PATH:?set LEGACY_DATA_PATH}:/data:ro
       - ./config:/opt/xray-manager/config:ro
