@@ -16,7 +16,17 @@
 | iPadOS | HTTP proxy | NAS address and HTTP port; HTTPS via CONNECT |
 | Windows | SOCKS5 | NAS address and SOCKS5 port |
 
-All ingress paths must converge on the same managed routing and egress policy. Ingress listeners must be LAN-only and protected by per-device credentials or equivalent access controls.
+All ingress paths converge on the same managed routing and egress policy. Ingress
+listeners must be restricted by NAS firewall rules to trusted LAN devices and
+protected by per-device credentials or equivalent access controls.
+
+## Docker networking
+
+The main Xray Manager service uses host networking on the tested QNAP deployment
+because the Compose bridge network did not provide working outbound IPv6 connectivity
+for candidate TCP/443 checks. The PAC file server remains a separate bridge-network
+service. Host networking removes Docker port-publishing isolation, so firewall
+restrictions are required.
 
 ## Routing baseline
 
@@ -25,7 +35,10 @@ All ingress paths must converge on the same managed routing and egress policy. I
 3. `geoip:cn`: DIRECT.
 4. Remaining traffic: PROXY.
 
-The Xray router is authoritative for GeoIP and GeoSite routing. Android PAC is a domain-based approximation generated from the same policy; PAC does not provide a reliable GeoIP lookup. DNS behavior must be designed and tested to avoid inconsistent routing and DNS leaks.
+The Xray router is authoritative for GeoIP and GeoSite routing. Android PAC is a
+domain-based approximation generated from the same policy; PAC does not provide a
+reliable GeoIP lookup. DNS behavior must be designed and tested to avoid inconsistent
+routing and DNS leaks.
 
 ## Core components
 
@@ -37,7 +50,7 @@ The Xray router is authoritative for GeoIP and GeoSite routing. Android PAC is a
 - Rotation scheduler with backoff and rollback.
 - HTTP and SOCKS5 ingress.
 - PAC generator and static file service.
-- GeoIP/GeoSite asset updater with validation and rollback.
+- Local GeoIP/GeoSite asset validation; Geo assets are provisioned outside Xray Manager.
 
 ## Migration safety
 
@@ -45,11 +58,11 @@ The Xray router is authoritative for GeoIP and GeoSite routing. Android PAC is a
 - Copy source data; never move or delete the legacy data during migration.
 - Verify schema, row counts, checksums, and representative pool results before cutover.
 - Protect addresses referenced by active Xray outbounds until a safe replacement is applied.
-- Do not publish production Docker networking assumptions until IPv6 connectivity on the target QNAP has been tested.
+- Test IPv6 connectivity on the target QNAP host before enabling candidate activation.
 
 ## Security
 
-- No public-WAN listener by default.
+- No public-WAN listener by design; enforce this with NAS firewall rules.
 - Separate management access from proxy ingress.
 - Per-device credentials, revocation, and least-privilege access.
 - Keep secrets out of Git; provide example configuration only.
