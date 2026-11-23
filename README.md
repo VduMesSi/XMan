@@ -27,6 +27,6 @@ Android PAC access is intentionally out of scope. There is no PAC generator, PAC
 
 ## Configuration
 
-Copy `.env.example` to `.env`, retain the existing API token values from the two current services, and set `IP_POOL_HOME` to the existing IP Pool Manager directory. Do not commit secrets.
+Use `.env.example` as a template for a separate `.env.unified` file. Retain the existing API token values from the two current services and set `IP_POOL_HOME` to the existing IP Pool Manager directory. Keep the original `.env` unchanged for rollback, and do not commit secrets. Run the unified project with `docker compose --env-file .env.unified ...`.
 
 See [architecture](docs/architecture.md) for service boundaries and runtime details.
