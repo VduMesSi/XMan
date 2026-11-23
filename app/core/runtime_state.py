@@ -44,6 +44,10 @@ class RuntimeState:
             self._save()
 
     def set_active(self, family: str, ip: str, config_path: str, config_key: str) -> None:
+        if config_key not in self.VALID_CONFIGS:
+            raise ValueError("config must be one of cf1, cf2, g1, g2")
+        if family not in ("ipv60", "ipv6"):
+            raise ValueError("family must be ipv60 or ipv6")
         with self._lock:
             self._data.update({
                 "active_family": family, "active_ip": ip,
