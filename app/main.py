@@ -36,7 +36,7 @@ def discover_config_files(config_dir: Path) -> dict[str, tuple[str, Path]]:
         log.warning("Config directory does not exist: %s", config_dir)
         return discovered
     for path in sorted(config_dir.iterdir(), key=lambda item: item.name.lower()):
-        match = re.fullmatch(r"config_(.+)\\.json", path.name, flags=re.IGNORECASE)
+        match = re.fullmatch(r"config_(.+)\.json", path.name, flags=re.IGNORECASE)
         if not match or not path.is_file():
             continue
         key = match.group(1).strip().lower()
