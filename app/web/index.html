@@ -5,97 +5,151 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Xray Manager</title>
 <style>
-:root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#111827;color:#e5e7eb}
-*{box-sizing:border-box}body{margin:0;padding:24px;max-width:980px;margin-inline:auto}
-h1{font-size:26px;margin:0 0 6px}h2{font-size:17px;margin:0 0 14px}
-.sub{color:#9ca3af;margin:0 0 24px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
-.card{background:#1f2937;border:1px solid #374151;border-radius:12px;padding:18px;margin:14px 0}
-label{display:block;color:#9ca3af;font-size:13px;margin:12px 0 6px}
-input{width:100%;background:#111827;border:1px solid #4b5563;color:#fff;padding:10px;border-radius:7px}
-button{border:0;border-radius:7px;padding:10px 14px;background:#2563eb;color:white;font-weight:600;cursor:pointer;margin:8px 8px 0 0}
-button.secondary{background:#374151}button:disabled{opacity:.5;cursor:wait}
-pre{white-space:pre-wrap;word-break:break-word;background:#111827;border-radius:8px;padding:12px;color:#cbd5e1;min-height:60px}
-small,.muted{color:#9ca3af}.ok{color:#34d399}.bad{color:#f87171}
+:root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0b1220;color:#e5e7eb}
+*{box-sizing:border-box}body{margin:0;padding:28px 22px;max-width:1080px;margin-inline:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}
+h1{font-size:25px;margin:0}.header-actions{display:flex;align-items:center;gap:10px}
+button{border:0;border-radius:8px;padding:10px 15px;background:#2563eb;color:#fff;font-weight:600;cursor:pointer}
+button.secondary{background:#334155}button:disabled{opacity:.5;cursor:wait}
+.card{background:#172235;border:1px solid #29384e;border-radius:14px;padding:18px;margin:14px 0}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+h2{font-size:16px;margin:0}.config-list{display:flex;flex-wrap:wrap;gap:9px}
+.config-list button{margin:0}.config-list button.selected{background:#0f766e}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.metric{background:#101b2d;border:1px solid #29384e;border-radius:11px;padding:15px;min-width:0}
+.metric-label{font-size:12px;color:#94a3b8;margin-bottom:9px}.metric-value{font-size:21px;font-weight:650;overflow-wrap:anywhere}
+.metric-sub{font-size:12px;color:#94a3b8;margin-top:6px}
+.pools{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;color:#cbd5e1;font-size:13px}
+.status-line{font-size:12px;color:#94a3b8;margin-top:12px}.ok{color:#34d399}.bad{color:#f87171}
+dialog{width:min(420px,calc(100% - 28px));border:1px solid #3b4a60;border-radius:14px;background:#172235;color:#e5e7eb;padding:22px;box-shadow:0 24px 70px #0009}
+dialog::backdrop{background:#020617bb}label{display:block;color:#aab7c8;font-size:13px;margin:14px 0 7px}
+input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:11px;border-radius:8px}
+.dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
+#action{font-size:12px;color:#fca5a5;margin:12px 0 0;white-space:pre-wrap}
+@media(max-width:720px){body{padding:18px 14px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric-value{font-size:18px}}
+@media(max-width:380px){.metrics{grid-template-columns:1fr 1fr}.metric{padding:12px}}
 </style>
 </head>
 <body>
-<h1>Xray Manager</h1>
-<p class="sub">NAS 统一代理管理 · 单一活动出口 · 双代理接入</p>
+<header>
+  <h1>Xray Manager</h1>
+  <div class="header-actions">
+    <span id="connection" class="status-line">未连接</span>
+    <button id="token-open" class="secondary" type="button">Token</button>
+  </div>
+</header>
+
 <section class="card">
-<h2>管理认证</h2>
-<label for="token">API Bearer Token</label>
-<input id="token" type="password" autocomplete="off" placeholder="输入 XMAN_API_TOKEN">
-<button id="save">连接管理服务</button>
-<button id="clear" class="secondary">清除</button>
-<p id="connection" class="muted">尚未连接</p>
+  <div class="section-head"><h2>Config</h2><span id="selected-config" class="status-line">—</span></div>
+  <div id="config-options" class="config-list">读取中…</div>
+  <p id="action"></p>
 </section>
-<div class="grid">
+
 <section class="card">
-<h2>iPad · HTTP</h2>
-<p>地址：<code>192.168.2.222:7578</code></p>
-<p class="muted">支持 HTTPS CONNECT，需用户名和密码。</p>
+  <div class="section-head">
+    <h2>运行状态</h2>
+    <button id="refresh" class="secondary" type="button">刷新</button>
+  </div>
+  <div class="metrics">
+    <div class="metric"><div class="metric-label">Active IP</div><div id="active-ip" class="metric-value">—</div><div id="active-family" class="metric-sub">出口地址</div></div>
+    <div class="metric"><div class="metric-label">IP 运行时长</div><div id="ip-uptime" class="metric-value">—</div><div class="metric-sub">当前出口持续时间</div></div>
+    <div class="metric"><div class="metric-label">有效 IP 总数</div><div id="pool-total" class="metric-value">—</div><div class="metric-sub">两个 Pool 可用地址</div></div>
+    <div class="metric"><div class="metric-label">Access 端口</div><div id="access-ports" class="metric-value">—</div><div class="metric-sub">HTTP / SOCKS5 / API</div></div>
+  </div>
+  <div class="pools">
+    <span>ipv60 Pool：<strong id="pool-ipv60">—</strong></span>
+    <span>ipv6 Pool：<strong id="pool-ipv6">—</strong></span>
+    <span>Xray：<strong id="xray-state">—</strong></span>
+  </div>
 </section>
-<section class="card">
-<h2>Windows · SOCKS5</h2>
-<p>地址：<code>192.168.2.222:7579</code></p>
-<p class="muted">无需认证；建议客户端启用代理 DNS。</p>
-</section>
-</div>
-<section class="card">
-<h2>运行状态</h2>
-<button id="refresh">刷新状态</button>
-<pre id="status">等待连接</pre>
-</section>
-<section class="card">
-<h2>Config 选择</h2>
-<p class="muted">自动读取 config 目录下的 config_*.json。cf* 使用 ipv60 池，g* 使用 ipv6 池。新增或删除文件后重启 Xray Manager 生效。</p>
-<p>当前选择：<strong id="selected-config">读取中</strong></p>
-<div id="config-options" class="grid"></div>
-<pre id="action">尚未执行</pre>
-</section>
+
+<dialog id="token-dialog">
+  <form id="token-form">
+    <h2>管理认证</h2>
+    <label for="token-input">API Bearer Token</label>
+    <input id="token-input" type="password" autocomplete="off" placeholder="输入 XMAN_API_TOKEN" required>
+    <p id="token-error" class="status-line"></p>
+    <div class="dialog-actions">
+      <button id="token-cancel" class="secondary" type="button">取消</button>
+      <button id="token-save" type="submit">保存</button>
+    </div>
+  </form>
+</dialog>
+
 <script>
 const $=id=>document.getElementById(id);
-$("token").value=sessionStorage.getItem("xman-token")||"";
-function auth(){return {"Authorization":"Bearer "+$("token").value};}
+const dialog=$("token-dialog");
+let token=localStorage.getItem("xman-token")||"";
+function auth(){return {"Authorization":"Bearer "+token};}
 async function api(path,options={}){
- const r=await fetch(path,{...options,headers:{...auth(),...(options.headers||{})}});
- const body=await r.text();let data;try{data=JSON.parse(body)}catch{data=body}
- if(!r.ok)throw new Error(typeof data==="string"?data:(data.detail||r.statusText));
+ const response=await fetch(path,{...options,headers:{...auth(),...(options.headers||{})}});
+ const body=await response.text();let data;
+ try{data=JSON.parse(body)}catch{data=body}
+ if(!response.ok)throw new Error(typeof data==="string"?data:(data.detail||response.statusText));
  return data;
 }
-async function refresh(){
- try{
-  const data=await api("/api/v1/status");
-  const configs=await api("/api/v1/configs");
-  $("connection").textContent="管理服务已连接";$("connection").className="ok";
-  $("selected-config").textContent=configs.selected;
-  const container=$("config-options");container.replaceChildren();
-  if(!configs.configs.length){
-   container.textContent="未发现配置文件。请在 config 目录放入 config_<名称>.json（名称以 cf 或 g 开头）。";
-  }else{
-   configs.configs.forEach(item=>{
-    const button=document.createElement("button");
-    button.textContent=item.key+" · "+item.family+(item.active?" · 运行中":"");
-    button.className=item.selected?"":"secondary";
-    button.disabled=!item.available;
-    button.onclick=()=>activateConfig(item.key,button);
-    container.appendChild(button);
-   });
-  }
-  $("status").textContent=JSON.stringify(data,null,2);
- }catch(e){$("connection").textContent="连接失败："+e.message;$("connection").className="bad";}
+function duration(seconds){
+ if(!Number.isFinite(seconds)||seconds<0)return "—";
+ const days=Math.floor(seconds/86400),hours=Math.floor(seconds%86400/3600),minutes=Math.floor(seconds%3600/60);
+ return days?days+"天 "+hours+"小时":hours?hours+"小时 "+minutes+"分":minutes+"分钟";
 }
-$("save").onclick=()=>{sessionStorage.setItem("xman-token",$("token").value);refresh();};
-$("clear").onclick=()=>{sessionStorage.removeItem("xman-token");$("token").value="";$("connection").textContent="认证已清除";};
-$("refresh").onclick=refresh;
+function setConnection(message,ok){
+ $("connection").textContent=message;
+ $("connection").className="status-line "+(ok?"ok":"bad");
+}
+async function refresh(){
+ if(!token){setConnection("请设置 Token",false);return;}
+ try{
+  const [data,configs]=await Promise.all([api("/api/v1/status"),api("/api/v1/configs")]);
+  const active=data.active||{},pools=data.pools||{},access=data.access||{};
+  $("active-ip").textContent=active.active_ip||"暂无出口";
+  $("active-family").textContent=active.active_family||"—";
+  const updated=Number(active.updated_at);
+  $("ip-uptime").textContent=updated>0?duration(Math.max(0,Date.now()/1000-updated)):"—";
+  const v60=Number(pools.ipv60?.available||0),v6=Number(pools.ipv6?.available||0);
+  $("pool-ipv60").textContent=v60;
+  $("pool-ipv6").textContent=v6;
+  $("pool-total").textContent=v60+v6;
+  $("access-ports").textContent=(access.http_port??"—")+" / "+(access.socks5_port??"—")+" / "+(access.api_port??"—");
+  $("xray-state").textContent=data.xray?.running?"运行中":"未运行";
+  $("xray-state").className=data.xray?.running?"ok":"bad";
+  $("selected-config").textContent=configs.selected||"—";
+  const container=$("config-options");container.replaceChildren();
+  if(!configs.configs?.length){container.textContent="—";}
+  else configs.configs.forEach(item=>{
+   const button=document.createElement("button");
+   button.type="button";button.textContent=item.key;
+   button.className=item.selected?"selected":"secondary";
+   button.disabled=!item.available;
+   button.onclick=()=>activateConfig(item.key,button);
+   container.appendChild(button);
+  });
+  setConnection("已连接",true);
+ }catch(error){setConnection("连接失败："+error.message,false);}
+}
 async function activateConfig(key,button){
- button.disabled=true;
- $("action").textContent="正在切换到 "+key+" ...";
- try{$("action").textContent=JSON.stringify(await api("/api/v1/configs/"+encodeURIComponent(key)+"/activate",{method:"POST"}),null,2);await refresh();}
- catch(e){$("action").textContent="切换失败："+e.message;}
+ button.disabled=true;$("action").textContent="正在切换…";
+ try{$("action").textContent="";await api("/api/v1/configs/"+encodeURIComponent(key)+"/activate",{method:"POST"});await refresh();}
+ catch(error){$("action").textContent="切换失败："+error.message;}
  finally{button.disabled=false;}
 }
-if($("token").value)refresh();
+$("token-open").onclick=()=>{$("token-input").value=token;$("token-error").textContent="";dialog.showModal();};
+$("token-cancel").onclick=()=>dialog.close();
+$("token-form").onsubmit=async event=>{
+ event.preventDefault();
+ const next=$("token-input").value.trim();
+ if(!next)return;
+ const previous=token;token=next;$("token-save").disabled=true;
+ try{
+  await api("/api/v1/status");
+  localStorage.setItem("xman-token",token);
+  dialog.close();await refresh();
+ }catch(error){
+  token=previous;$("token-error").textContent="验证失败："+error.message;
+ }finally{$("token-save").disabled=false;}
+};
+$("refresh").onclick=refresh;
+if(token)refresh();else setConnection("请设置 Token",false);
 </script>
 </body>
 </html>
