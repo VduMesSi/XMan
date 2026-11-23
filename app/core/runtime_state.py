@@ -26,12 +26,17 @@ class RuntimeState:
         with self._lock:
             return dict(self._data)
 
+    VALID_CONFIGS = frozenset({"cf1", "cf2", "g1", "g2"})
+
     def get_selected_config(self) -> str | None:
         with self._lock:
             value = self._data.get("selected_config")
-            return value if isinstance(value, str) else None
+            # Invalid/stale persisted values must never reach CONFIG_OPTIONS[key].
+            return value if isinstance(value, str) and value in self.VALID_CONFIGS else None
 
     def set_selected_config(self, config_key: str) -> None:
+        if config_key not in self.VALID_CONFIGS:
+            raise ValueError("config must be one of cf1, cf2, g1, g2")
         with self._lock:
             self._data["selected_config"] = config_key
             self._data["updated_at"] = time.time()
