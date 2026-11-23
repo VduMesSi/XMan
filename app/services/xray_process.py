@@ -196,22 +196,6 @@ class XrayProcess:
                 self._stop()
                 raise
 
-    def reload_existing(self) -> bool:
-        """Restart the committed config so newly activated Geo assets are loaded."""
-        with self._lock:
-            if not self.config_path.is_file():
-                return False
-            self._run_test(self.config_path)
-            self._stop()
-            try:
-                self._start()
-                if not self._verify_proxy():
-                    raise RuntimeError("Xray failed verification after Geo asset reload")
-                return True
-            except Exception:
-                self._stop()
-                raise
-
     def apply(self, config: dict[str, Any]) -> None:
         with self._lock:
             self.runtime_dir.mkdir(parents=True, exist_ok=True)
