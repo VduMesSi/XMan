@@ -41,7 +41,6 @@ services:
       XMAN_STATE_DIR: /opt/xray-manager/data
       XMAN_RUNTIME_DIR: /opt/xray-manager/data/runtime
       GEO_DIR: /opt/xray-manager/geo
-      XMAN_DEFAULT_FAMILY: ${XMAN_DEFAULT_FAMILY:-ipv60}
     volumes:
       - ${IP_POOL_HOME:?set IP_POOL_HOME in .env}/data:/data:ro
       - ./config:/opt/xray-manager/config:ro
