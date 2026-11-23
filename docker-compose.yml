@@ -8,7 +8,7 @@ services:
       TZ: Asia/Taipei
       DATA_DIR: /data
       CFST_BIN: /opt/ip-pool/bin/CloudflareST
-      API_TOKEN: ${IP_POOL_API_TOKEN:?set IP_POOL_API_TOKEN in .env}
+      API_TOKEN: ${IP_POOL_API_TOKEN:?set IP_POOL_API_TOKEN in .env.unified}
       POOL_MAX: "30"
       POOL_MIN: "12"
       ADD_PER_REFRESH: "5"
@@ -21,8 +21,8 @@ services:
       BURN_SECONDS: "259200"
       SCHEDULER_ENABLED: "true"
     volumes:
-      - ${IP_POOL_HOME:?set IP_POOL_HOME in .env}/data:/data
-      - ${IP_POOL_HOME:?set IP_POOL_HOME in .env}/bin:/opt/ip-pool/bin:ro
+      - ${IP_POOL_HOME:?set IP_POOL_HOME in .env.unified}/data:/data
+      - ${IP_POOL_HOME:?set IP_POOL_HOME in .env.unified}/bin:/opt/ip-pool/bin:ro
     security_opt:
       - no-new-privileges:true
 
@@ -34,7 +34,7 @@ services:
     environment:
       TZ: Asia/Taipei
       XMAN_SETTINGS: /opt/xray-manager/config/settings.yaml
-      XMAN_API_TOKEN: ${XMAN_API_TOKEN:?set XMAN_API_TOKEN in .env}
+      XMAN_API_TOKEN: ${XMAN_API_TOKEN:?set XMAN_API_TOKEN in .env.unified}
       XRAY_BIN: /usr/local/bin/xray
       XRAY_LOCATION_ASSET: /opt/xray-manager/geo/current
       LEGACY_DATA_DIR: /data
@@ -42,7 +42,7 @@ services:
       XMAN_RUNTIME_DIR: /opt/xray-manager/data/runtime
       GEO_DIR: /opt/xray-manager/geo
     volumes:
-      - ${IP_POOL_HOME:?set IP_POOL_HOME in .env}/data:/data:ro
+      - ${IP_POOL_HOME:?set IP_POOL_HOME in .env.unified}/data:/data:ro
       - ./config:/opt/xray-manager/config:ro
       - ./data:/opt/xray-manager/data
       - ./geo:/opt/xray-manager/geo
