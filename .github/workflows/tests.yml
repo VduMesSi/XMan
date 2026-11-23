@@ -16,4 +16,11 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m compileall -q app
       - run: python -c "import yaml; yaml.safe_load(open('docker-compose.yml')); yaml.safe_load(open('config/settings.example.yaml'))"
+      - name: Validate rendered Docker Compose configuration
+        env:
+          IP_POOL_HOME: /tmp/ip-pool-manager
+          IP_POOL_API_TOKEN: test-ip-pool-token
+          XMAN_API_TOKEN: test-xman-token
+          XMAN_DEFAULT_FAMILY: ipv60
+        run: docker compose config -q
       - run: python -m unittest discover -s tests -v
