@@ -35,7 +35,10 @@ class XrayProcess:
         self.runtime_dir = Path(runtime_dir or os.getenv("XMAN_RUNTIME_DIR", "/opt/xray-manager/runtime"))
         self.config_path = self.runtime_dir / "config.json"
         self.log_path = self.runtime_dir / "xray.log"
-        self.verify_port = int(os.getenv("XMAN_VERIFY_PORT", "7578"))
+        # Verification endpoint is derived from the committed Xray config so it
+        # cannot drift from proxy.listen_host/http_port in settings.yaml.
+        self.verify_host = "127.0.0.1"
+        self.verify_port = 7578
         self.verify_user = verify_user if verify_user is not None else os.getenv("XMAN_VERIFY_USER", "")
         self.verify_password = verify_password if verify_password is not None else os.getenv("XMAN_VERIFY_PASSWORD", "")
         self.process: subprocess.Popen | None = None
@@ -69,6 +72,7 @@ class XrayProcess:
                 self._log_handle = None
 
     def _start(self) -> None:
+        self._configure_verify_endpoint()
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         if self.log_path.is_file() and self.log_path.stat().st_size > 10 * 1024 * 1024:
             rotated = self.log_path.with_suffix(".log.1")
@@ -91,16 +95,42 @@ class XrayProcess:
             self.process = None
             raise RuntimeError(f"Xray exited during startup (code={code}); inspect {self.log_path}")
 
+    def _configure_verify_endpoint(self) -> None:
+        """Read the actual HTTP inbound endpoint from the active Xray config."""
+        try:
+            config = json.loads(self.config_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"cannot read Xray config for proxy verification: {exc}") from exc
+        inbounds = config.get("inbounds", [])
+        inbound = next(
+            (item for item in inbounds if isinstance(item, dict) and item.get("tag") == "xman-http"),
+            None,
+        )
+        if inbound is None:
+            inbound = next(
+                (item for item in inbounds if isinstance(item, dict) and item.get("protocol") == "http"),
+                None,
+            )
+        if inbound is None:
+            raise RuntimeError("Xray config has no HTTP proxy inbound to verify")
+        host = inbound.get("listen", "127.0.0.1")
+        port = inbound.get("port")
+        if not isinstance(host, str) or not host or not isinstance(port, int) or not 1 <= port <= 65535:
+            raise RuntimeError("Xray HTTP proxy inbound has an invalid listen address or port")
+        # Wildcard bind addresses are not connectable destinations.
+        self.verify_host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+        self.verify_port = port
+
     def _verify_proxy(self) -> bool:
         """Verify real proxied TLS/HTTP through the authenticated HTTP inbound."""
         try:
-            with socket.create_connection(("127.0.0.1", self.verify_port), timeout=2):
+            with socket.create_connection((self.verify_host, self.verify_port), timeout=2):
                 pass
         except OSError as exc:
             raise LocalProxyError("Xray HTTP proxy inbound is not listening locally") from exc
         for host in ("www.gstatic.com", "www.google.com"):
             try:
-                with socket.create_connection(("127.0.0.1", self.verify_port), timeout=5) as raw:
+                with socket.create_connection((self.verify_host, self.verify_port), timeout=5) as raw:
                     raw.settimeout(8)
                     auth_header = ""
                     if self.verify_user or self.verify_password:
