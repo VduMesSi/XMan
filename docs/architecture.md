@@ -35,6 +35,10 @@ The unified Compose project mounts the existing IP Pool Manager data directory i
 
 The shared directory is selected with `IP_POOL_HOME` in the project-level `.env`. No data migration or schema change is part of this deployment change. Xray feedback/state remains under its own data directory.
 
+## Runtime config templates
+
+Xray Manager discovers all regular files matching `config_*.json` in the mounted `config` directory at process startup. The suffix (case-insensitive) is the config key. Names beginning with `cf` use the `ipv60` pool; names beginning with `g` use the `ipv6` pool. The dashboard lists the discovered templates dynamically. Adding, removing, or renaming a template requires restarting Xray Manager. No fixed four-config list is maintained in application code.
+
 ## Routing baseline
 
 The application generates the routing rules in `app/proxy/config_builder.py`:
@@ -47,7 +51,7 @@ These rules are currently fixed in code; the example YAML does not expose routin
 
 ## Core components
 
-- `app/main.py`: FastAPI management endpoints, bootstrap, health checks, and rotation scheduler.
+- `app/main.py`: FastAPI management endpoints, startup discovery of `config_<name>.json` templates, bootstrap, health checks, and rotation scheduler.
 - `app/core/pool.py`: read-only legacy JSON pool snapshots plus a separate feedback overlay.
 - `app/core/selector.py`: weighted candidate selection.
 - `app/core/runtime_state.py`: persisted active-family/IP state.
