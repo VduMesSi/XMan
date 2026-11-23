@@ -2,9 +2,20 @@
 
 ## Deployment model
 
-Xray Manager runs on the QNAP NAS as one management API/dashboard process supervising one Xray process. Both client inbounds use the same active IPv6 exit address and the same routing policy.
+Xray Manager runs on the QNAP NAS as one management API/dashboard process supervising one Xray process. Both client access methods share one active IPv6 exit IP.
 
-The current deployment exposes:
+The deployment is managed as one Docker Compose project in this repository, with two independent services and images:
+
+- `ip-pool-manager`: owns and updates the IP pool data.
+- `xray-manager`: reads the pool data and manages the Xray runtime.
+
+The services remain independently restartable and updatable. They do not call each other's APIs and have no startup dependency.
+
+## Docker networking and listeners
+
+Both services use Docker host networking on the tested QNAP deployment. Xray host networking is required because the default Compose bridge did not provide working outbound IPv6 connectivity for candidate TCP/443 checks. No `ports:` mapping is used.
+
+Xray Manager exposes:
 
 | Client | Protocol | NAS listener | Authentication |
 |---|---|---:|---|
@@ -12,13 +23,17 @@ The current deployment exposes:
 | Windows and SOCKS5 clients | SOCKS5 | TCP 7579 | None |
 | Management dashboard/API | HTTP | TCP 7580 | Bearer token for management API |
 
-Android PAC access is intentionally out of scope. There is no PAC generator, PAC server, or TCP 7577 listener.
+Host networking means listeners bind directly to the NAS network stack. NAS firewall rules must restrict TCP 7578, 7579, and 7580 to trusted LAN clients. SOCKS5 is unauthenticated and must not be exposed to untrusted networks.
 
-## Docker networking
+## Shared data boundary
 
-The main service uses Docker host networking on the tested QNAP deployment because the Compose bridge network did not provide working outbound IPv6 connectivity for candidate TCP/443 checks. The listeners bind directly to the NAS network stack; Docker port publishing is not used.
+The unified Compose project mounts the existing IP Pool Manager data directory into both services:
 
-Host networking removes Docker port-publishing isolation. NAS firewall rules must therefore restrict TCP 7578, 7579, and 7580 to trusted LAN clients. SOCKS5 has no authentication and must not be exposed to untrusted networks.
+- IP Pool Manager mounts `/data` read/write and remains the sole owner of pool updates.
+- Xray Manager mounts the same `/data` read-only and consumes the existing pool snapshots.
+- Xray's config, runtime state, Geo assets, and Xray binary remain in the existing Xray Manager directory.
+
+The shared directory is selected with `IP_POOL_HOME` in the project-level `.env`. No data migration or schema change is part of this deployment change. Xray feedback/state remains under its own data directory.
 
 ## Routing baseline
 
@@ -41,14 +56,12 @@ These rules are currently fixed in code; the example YAML does not expose routin
 - `app/services/geo_manager.py`: validates locally provisioned GeoIP/GeoSite files.
 - `app/web/index.html`: browser dashboard for status and manual pool rotation.
 
-The example YAML currently configures only proxy bind/ports and HTTP credentials. Management/API ports, pool families, routing rules, Geo asset paths, Xray binary path, and outbound template paths are supplied by application defaults or environment variables rather than YAML settings.
+## Migration boundary
 
-## Current migration boundary
-
-- The legacy `ip-pool-manager` remains operational during development.
-- Source pool JSON is mounted read-only; feedback is written to a separate overlay.
+- The unified Compose file coordinates deployment only; the two codebases and images remain independent.
+- The legacy IP pool JSON data remains in place and is mounted read-only by Xray Manager.
 - SQLite quality-history import, including the 1,341 older IPv6 daily records, is not yet migrated.
-- Legacy CFST scanning and pool-refresh scheduling are not yet migrated.
+- Legacy CFST scanning and pool-refresh scheduling migration status remains subject to separate validation.
 - Production cutover remains pending QNAP validation and explicit acceptance.
 
 ## Security
@@ -56,5 +69,5 @@ The example YAML currently configures only proxy bind/ports and HTTP credentials
 - Keep management and proxy listeners restricted to trusted LAN clients using NAS firewall rules.
 - HTTP proxy access requires its configured username/password.
 - SOCKS5 is unauthenticated; limit its source addresses at the NAS firewall.
-- Management API endpoints require `XMAN_API_TOKEN`.
+- Both management APIs require their respective API tokens.
 - Keep secrets out of Git; commit example configuration only.
