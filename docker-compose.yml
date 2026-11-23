@@ -1,4 +1,31 @@
 services:
+  ip-pool-manager:
+    image: ghcr.nju.edu.cn/vdumessi/ip-pool-manager:latest
+    container_name: ip-pool-manager
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: Asia/Taipei
+      DATA_DIR: /data
+      CFST_BIN: /opt/ip-pool/bin/CloudflareST
+      API_TOKEN: ${IP_POOL_API_TOKEN:?set IP_POOL_API_TOKEN in .env}
+      POOL_MAX: "30"
+      POOL_MIN: "12"
+      ADD_PER_REFRESH: "5"
+      FRESH_TOP: "60"
+      SAMPLE_RATIO: "0.5"
+      IPV6_SCAN_TARGET: "1500"
+      SCAN_TIMEOUT: "1800"
+      COOLDOWN_MIN: "21600"
+      COOLDOWN_MAX: "86400"
+      BURN_SECONDS: "259200"
+      SCHEDULER_ENABLED: "true"
+    volumes:
+      - ${IP_POOL_HOME:?set IP_POOL_HOME in .env}/data:/data
+      - ${IP_POOL_HOME:?set IP_POOL_HOME in .env}/bin:/opt/ip-pool/bin:ro
+    security_opt:
+      - no-new-privileges:true
+
   xray-manager:
     image: ghcr.nju.edu.cn/vdumessi/xman:latest
     container_name: xray-manager
@@ -14,12 +41,12 @@ services:
       XMAN_STATE_DIR: /opt/xray-manager/data
       XMAN_RUNTIME_DIR: /opt/xray-manager/data/runtime
       GEO_DIR: /opt/xray-manager/geo
+      XMAN_DEFAULT_FAMILY: ${XMAN_DEFAULT_FAMILY:-ipv60}
     volumes:
-      - ${LEGACY_DATA_PATH:?set LEGACY_DATA_PATH}:/data:ro
+      - ${IP_POOL_HOME:?set IP_POOL_HOME in .env}/data:/data:ro
       - ./config:/opt/xray-manager/config:ro
       - ./data:/opt/xray-manager/data
       - ./geo:/opt/xray-manager/geo
       - ./bin/xray:/usr/local/bin/xray:ro
-
     security_opt:
       - no-new-privileges:true
