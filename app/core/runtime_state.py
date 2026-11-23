@@ -31,15 +31,6 @@ class RuntimeState:
             value = self._data.get("selected_config")
             return value if isinstance(value, str) and value else None
 
-    def set_selected_config(self, config_key: str) -> None:
-        if not isinstance(config_key, str) or not config_key:
-            raise ValueError("config_key must be a non-empty string")
-        with self._lock:
-            self._data["selected_config"] = config_key
-            self._data["updated_at"] = time.time()
-            self._data["revision"] = int(self._data.get("revision", 0)) + 1
-            self._save()
-
     def set_active(self, family: str, ip: str, config_path: str, config_key: str) -> None:
         if not isinstance(config_key, str) or not config_key:
             raise ValueError("config_key must be a non-empty string")
