@@ -6,7 +6,6 @@ bin/xray
 data/
 geo/
 logs/
-tests/
 __pycache__/
 *.py[cod]
 .venv/
