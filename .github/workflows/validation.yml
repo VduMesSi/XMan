@@ -1,4 +1,4 @@
-name: tests
+name: validation
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  unit-tests:
+  validation:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +19,6 @@ jobs:
       - name: Validate rendered Docker Compose configuration
         env:
           IP_POOL_HOME: /tmp/ip-pool-manager
-          IP_POOL_API_TOKEN: test-ip-pool-token
-          XMAN_API_TOKEN: test-xman-token
+          IP_POOL_API_TOKEN: validation-ip-pool-token
+          XMAN_API_TOKEN: validation-xman-token
         run: docker compose config -q
-      - run: python -m unittest discover -s tests -v

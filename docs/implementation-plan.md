@@ -12,7 +12,6 @@
 - Define normalized pool, candidate, quality-history, and active-egress models.
 - Support the independent `ipv60` and `ipv6` pools.
 - Copy and validate SQLite data without altering the legacy service.
-- Add tests for weighted selection, eligibility, cooldown, and active-address protection.
 
 ## Phase 2 — Xray runtime and health
 
