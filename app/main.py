@@ -6,6 +6,7 @@ import logging
 import math
 import random
 import os
+import re
 import secrets
 import socket
 import threading
@@ -28,13 +29,32 @@ from .services.geo_manager import GeoManager
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 log = logging.getLogger("xray-manager")
 
-CONFIG_OPTIONS = {
-    "cf1": ("ipv60", "config_CF1.json"),
-    "cf2": ("ipv60", "config_CF2.json"),
-    "g1": ("ipv6", "config_G1.json"),
-    "g2": ("ipv6", "config_G2.json"),
-}
-DEFAULT_CONFIG = "cf1"
+def discover_config_files(config_dir: Path) -> dict[str, tuple[str, Path]]:
+    """Discover config_<name>.json files; cf* uses ipv60 and g* uses ipv6."""
+    discovered: dict[str, tuple[str, Path]] = {}
+    if not config_dir.is_dir():
+        log.warning("Config directory does not exist: %s", config_dir)
+        return discovered
+    for path in sorted(config_dir.iterdir(), key=lambda item: item.name.lower()):
+        match = re.fullmatch(r"config_(.+)\.json", path.name, flags=re.IGNORECASE)
+        if not match or not path.is_file():
+            continue
+        key = match.group(1).strip().lower()
+        if not key or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", key):
+            log.warning("Ignoring config with invalid name: %s", path.name)
+            continue
+        if key.startswith("cf"):
+            family = "ipv60"
+        elif key.startswith("g"):
+            family = "ipv6"
+        else:
+            log.warning("Ignoring config %s: name must start with cf or g to identify its IP pool", path.name)
+            continue
+        if key in discovered:
+            log.warning("Ignoring duplicate config name (case-insensitive): %s", path.name)
+            continue
+        discovered[key] = (family, path)
+    return discovered
 
 
 class Manager:
@@ -48,13 +68,10 @@ class Manager:
             verify_password=os.getenv("XMAN_HTTP_PASSWORD") or str(credentials.get("http_password", "")),
         )
         self.geo = GeoManager()
-        config_dir = Path(os.getenv("XMAN_SETTINGS", "/opt/xray-manager/config/settings.yaml")).parent
-        self.config_paths = {
-            "cf1": Path(os.getenv("XRAY_BASE_CONFIG_IPV60", str(config_dir / "config_CF1.json"))),
-            "cf2": config_dir / "config_CF2.json",
-            "g1": Path(os.getenv("XRAY_BASE_CONFIG_IPV6", str(config_dir / "config_G1.json"))),
-            "g2": config_dir / "config_G2.json",
-        }
+        config_dir = Path(os.getenv("XMAN_CONFIG_DIR", "/opt/xray-manager/config"))
+        self.config_dir = config_dir
+        self.configs = discover_config_files(config_dir)
+        log.info("Discovered %d Xray config(s): %s", len(self.configs), ", ".join(self.configs) or "(none)")
         self._rotation_lock = threading.Lock()
         self.health_fail = 0
 
@@ -89,9 +106,12 @@ class Manager:
 
     def bootstrap(self) -> bool:
         saved_selection = self.state.get_selected_config()
-        selected = saved_selection or DEFAULT_CONFIG
-        family = CONFIG_OPTIONS[selected][0]
-        if saved_selection:
+        selected = saved_selection if saved_selection in self.configs else next(iter(self.configs), None)
+        if selected is None:
+            log.error("No usable config_*.json files found in %s", self.config_dir)
+            return False
+        family = self.configs[selected][0]
+        if saved_selection == selected:
             try:
                 if self.xray.start_existing():
                     log.info("Restored last-known-good Xray config (%s)", selected)
@@ -152,8 +172,13 @@ class Manager:
             except Exception:
                 log.exception("Could not restart the last-known-good Xray config")
 
-        selected = self.state.get_selected_config() or DEFAULT_CONFIG
-        self.rotate(CONFIG_OPTIONS[selected][0], selected)
+        selected = self.state.get_selected_config()
+        if selected not in self.configs:
+            selected = next(iter(self.configs), None)
+        if selected is None:
+            log.error("No usable config_*.json files found; cannot recover Xray")
+            return False
+        self.rotate(self.configs[selected][0], selected)
         return True
 
     @staticmethod
@@ -163,23 +188,25 @@ class Manager:
                        3600), 6 * 3600)
 
     def list_configs(self) -> dict[str, Any]:
-        selected = self.state.get_selected_config() or DEFAULT_CONFIG
+        selected = self.state.get_selected_config()
+        if selected not in self.configs:
+            selected = next(iter(self.configs), None)
         active = self.state.get()
         return {
             "selected": selected,
             "configs": [
-                {"key": key, "family": family, "filename": filename,
-                 "available": self.config_paths[key].is_file(),
+                {"key": key, "family": family, "filename": path.name,
+                 "available": path.is_file(),
                  "selected": key == selected,
                  "active": key == active.get("config_key")}
-                for key, (family, filename) in CONFIG_OPTIONS.items()
+                for key, (family, path) in self.configs.items()
             ],
         }
 
     def activate_config(self, config_key: str) -> dict[str, Any]:
-        if config_key not in CONFIG_OPTIONS:
-            raise ValueError("config must be one of cf1, cf2, g1, g2")
-        family = CONFIG_OPTIONS[config_key][0]
+        if config_key not in self.configs:
+            raise ValueError(f"unknown config: {config_key}")
+        family = self.configs[config_key][0]
         result = self.rotate(family, config_key)
         result["config"] = config_key
         return result
@@ -188,10 +215,13 @@ class Manager:
         if family not in ("ipv60", "ipv6"):
             raise ValueError("family must be ipv60 or ipv6")
         if config_key is None:
-            selected = self.state.get_selected_config() or DEFAULT_CONFIG
-            config_key = selected if CONFIG_OPTIONS[selected][0] == family else ("cf1" if family == "ipv60" else "g1")
-        if config_key not in CONFIG_OPTIONS or CONFIG_OPTIONS[config_key][0] != family:
-            raise ValueError("config does not match the requested IP pool family")
+            selected = self.state.get_selected_config()
+            if selected not in self.configs or self.configs[selected][0] != family:
+                selected = next((key for key, (pool_family, _) in self.configs.items()
+                                 if pool_family == family), None)
+            config_key = selected
+        if config_key not in self.configs or self.configs[config_key][0] != family:
+            raise ValueError(f"no available config for IP pool family {family}")
         if not self.geo.status()["ready"]:
             raise RuntimeError("GeoIP/GeoSite data is not ready; update Geo assets before activating Xray")
         if not self._rotation_lock.acquire(blocking=False):
@@ -218,7 +248,7 @@ class Manager:
                         break
                     self.pools.mark_result(family, ip, False)
                     continue
-                base_path = self.config_paths[config_key]
+                base_path = self.configs[config_key][1]
                 if not base_path.is_file():
                     raise FileNotFoundError(f"Missing {config_key} VLESS/VMess template: {base_path}")
                 base = json.loads(base_path.read_text(encoding="utf-8"))
@@ -283,10 +313,16 @@ async def rotation_scheduler() -> None:
                 log.exception("Proxy health recovery failed")
             next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
         if now >= next_rotation:
-            selected = manager.state.get_selected_config() or DEFAULT_CONFIG
-            family = CONFIG_OPTIONS[selected][0]
+            selected = manager.state.get_selected_config()
+            if selected not in manager.configs:
+                selected = next(iter(manager.configs), None)
+            if selected is None:
+                log.error("No config_*.json files available; scheduled rotation skipped")
+                next_rotation = time.monotonic() + random.uniform(120, 300)
+                continue
+            family = manager.configs[selected][0]
             try:
-                await asyncio.to_thread(manager.rotate, family)
+                await asyncio.to_thread(manager.rotate, family, selected)
                 next_rotation = time.monotonic() + manager.next_rotation_delay()
             except Exception:
                 log.exception("Scheduled rotation failed; retrying after a short backoff")

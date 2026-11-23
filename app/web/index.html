@@ -48,14 +48,9 @@ small,.muted{color:#9ca3af}.ok{color:#34d399}.bad{color:#f87171}
 </section>
 <section class="card">
 <h2>Config 选择</h2>
-<p class="muted">选择后立即从对应 IP 池重新选取 IP，应用对应配置。切换成功后会记住选择，Docker 重启后自动恢复。</p>
+<p class="muted">自动读取 config 目录下的 config_*.json。cf* 使用 ipv60 池，g* 使用 ipv6 池。新增或删除文件后重启 Xray Manager 生效。</p>
 <p>当前选择：<strong id="selected-config">读取中</strong></p>
-<h3>CF · ipv60 池</h3>
-<button data-config="cf1">cf1</button>
-<button data-config="cf2" class="secondary">cf2</button>
-<h3>G · ipv6 池</h3>
-<button data-config="g1" class="secondary">g1</button>
-<button data-config="g2" class="secondary">g2</button>
+<div id="config-options" class="grid"></div>
 <pre id="action">尚未执行</pre>
 </section>
 <script>
@@ -74,27 +69,32 @@ async function refresh(){
   const configs=await api("/api/v1/configs");
   $("connection").textContent="管理服务已连接";$("connection").className="ok";
   $("selected-config").textContent=configs.selected;
-  document.querySelectorAll("[data-config]").forEach(button=>{
-   const item=configs.configs.find(x=>x.key===button.dataset.config);
-   button.disabled=!item||!item.available;
-   button.classList.toggle("secondary",!item||!item.selected);
-   button.title=item&&!item.available?"NAS 配置文件不存在":"";
-  });
+  const container=$("config-options");container.replaceChildren();
+  if(!configs.configs.length){
+   container.textContent="未发现配置文件。请在 config 目录放入 config_<名称>.json（名称以 cf 或 g 开头）。";
+  }else{
+   configs.configs.forEach(item=>{
+    const button=document.createElement("button");
+    button.textContent=item.key+" · "+item.family+(item.active?" · 运行中":"");
+    button.className=item.selected?"":"secondary";
+    button.disabled=!item.available;
+    button.onclick=()=>activateConfig(item.key,button);
+    container.appendChild(button);
+   });
+  }
   $("status").textContent=JSON.stringify(data,null,2);
  }catch(e){$("connection").textContent="连接失败："+e.message;$("connection").className="bad";}
 }
 $("save").onclick=()=>{sessionStorage.setItem("xman-token",$("token").value);refresh();};
 $("clear").onclick=()=>{sessionStorage.removeItem("xman-token");$("token").value="";$("connection").textContent="认证已清除";};
 $("refresh").onclick=refresh;
-document.querySelectorAll("[data-config]").forEach(button=>{
- button.onclick=async()=>{
-  const key=button.dataset.config;button.disabled=true;
-  $("action").textContent="正在切换到 "+key+" ...";
-  try{$("action").textContent=JSON.stringify(await api("/api/v1/configs/"+key+"/activate",{method:"POST"}),null,2);await refresh();}
-  catch(e){$("action").textContent="切换失败："+e.message;}
-  finally{button.disabled=false;}
- };
-});
+async function activateConfig(key,button){
+ button.disabled=true;
+ $("action").textContent="正在切换到 "+key+" ...";
+ try{$("action").textContent=JSON.stringify(await api("/api/v1/configs/"+encodeURIComponent(key)+"/activate",{method:"POST"}),null,2);await refresh();}
+ catch(e){$("action").textContent="切换失败："+e.message;}
+ finally{button.disabled=false;}
+}
 if($("token").value)refresh();
 </script>
 </body>

@@ -26,17 +26,14 @@ class RuntimeState:
         with self._lock:
             return dict(self._data)
 
-    VALID_CONFIGS = frozenset({"cf1", "cf2", "g1", "g2"})
-
     def get_selected_config(self) -> str | None:
         with self._lock:
             value = self._data.get("selected_config")
-            # Invalid/stale persisted values must never reach CONFIG_OPTIONS[key].
-            return value if isinstance(value, str) and value in self.VALID_CONFIGS else None
+            return value if isinstance(value, str) and value else None
 
     def set_selected_config(self, config_key: str) -> None:
-        if config_key not in self.VALID_CONFIGS:
-            raise ValueError("config must be one of cf1, cf2, g1, g2")
+        if not isinstance(config_key, str) or not config_key:
+            raise ValueError("config_key must be a non-empty string")
         with self._lock:
             self._data["selected_config"] = config_key
             self._data["updated_at"] = time.time()
@@ -44,8 +41,8 @@ class RuntimeState:
             self._save()
 
     def set_active(self, family: str, ip: str, config_path: str, config_key: str) -> None:
-        if config_key not in self.VALID_CONFIGS:
-            raise ValueError("config must be one of cf1, cf2, g1, g2")
+        if not isinstance(config_key, str) or not config_key:
+            raise ValueError("config_key must be a non-empty string")
         if family not in ("ipv60", "ipv6"):
             raise ValueError("family must be ipv60 or ipv6")
         with self._lock:
