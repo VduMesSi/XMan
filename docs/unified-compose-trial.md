@@ -5,37 +5,35 @@ This repository is the deployment entry point for the two-service Compose projec
 ## Existing QNAP directories
 
 - IP Pool Manager: `/share/CACHEDEV1_DATA/Container/ip-pool-manager`
-- Xray Manager: this repository's existing deployment directory, `/share/CACHEDEV1_DATA/Container/xray-manager`
+- Xray Manager: `/share/CACHEDEV1_DATA/Container/xray-manager`
 
-The project-level `.env` must set `IP_POOL_HOME` to the existing IP Pool Manager directory and contain the existing API tokens copied from the two current deployments. Do not generate new tokens during this trial.
+The unified Compose file must be placed in the existing Xray Manager deployment directory so its relative mounts (`./config`, `./data`, `./geo`, and `./bin/xray`) continue to point to the existing Xray files.
 
 ## Service boundaries
 
-- `ip-pool-manager` keeps its own image, container, host network, configuration, and writable `/data` mount.
+- `ip-pool-manager` keeps its own image, container, host network, and writable `/data` mount.
 - `xray-manager` keeps its own image, container, host network, Xray config/state/Geo/binary mounts, and read-only `/data` mount to the pool directory.
 - There is no `depends_on` or service-to-service API dependency. Each service can be updated, restarted, and inspected independently.
 
 ## Safe trial procedure
 
-1. Back up both existing service directories and both existing `.env` files.
-2. Place this repository's unified `docker-compose.yml` and a project-level `.env` in the existing Xray Manager deployment directory.
-3. Copy the current IP Pool Manager token and Xray Manager token into the matching variables. Set `IP_POOL_HOME` to the existing IP Pool Manager path.
-4. Validate the rendered configuration with `docker compose config -q` and inspect `docker compose config` to confirm all bind-mount source paths.
+1. Do not modify either data directory. Back up the current Xray `docker-compose.yml` and retain its existing `.env`. Keep the IP Pool Manager's original Compose file and `.env` in its own directory.
+2. Put the unified Compose file from this repository in the existing Xray Manager directory as `docker-compose.yml`.
+3. Create a separate `.env.unified` in that same directory using `.env.example` as a template. Set `IP_POOL_HOME=/share/CACHEDEV1_DATA/Container/ip-pool-manager`; copy the current IP Pool Manager token from its existing `.env` into `IP_POOL_API_TOKEN`; copy the current Xray token into `XMAN_API_TOKEN`. Do not replace or overwrite the original `.env`, and do not generate new tokens.
+4. Validate with `docker compose --env-file .env.unified config -q`. Then inspect the rendered config (redact token values before sharing) and confirm the bind-mount sources resolve to the existing directories and Xray files.
 5. Do not start the unified project alongside the old projects. Both services preserve their existing container names and use host networking; duplicate containers/listeners will conflict.
-6. During an approved cutover, stop the two old Compose projects, then start the unified project and verify both containers, listeners, mounts, and logs.
-
-Do not move, rename, or delete either data directory as part of this trial.
+6. During an approved cutover, stop both old Compose projects from their original directories. Then, from the Xray Manager directory, run `docker compose --env-file .env.unified up -d`. Verify both containers, listeners, mounts, and logs.
 
 ## Independent operations
 
-From the Xray Manager deployment directory:
+From the Xray Manager deployment directory, always include `--env-file .env.unified` when operating the unified project:
 
-- Update both images: `docker compose pull`
-- Update only IP Pool Manager: `docker compose pull ip-pool-manager`
-- Update only Xray Manager: `docker compose pull xray-manager`
-- Restart only one service: `docker compose restart ip-pool-manager` or `docker compose restart xray-manager`
-- View logs separately: `docker compose logs -f ip-pool-manager` or `docker compose logs -f xray-manager`
+- Update both images: `docker compose --env-file .env.unified pull`
+- Update only IP Pool Manager: `docker compose --env-file .env.unified pull ip-pool-manager`
+- Update only Xray Manager: `docker compose --env-file .env.unified pull xray-manager`
+- Restart only one service: `docker compose --env-file .env.unified restart ip-pool-manager` or `docker compose --env-file .env.unified restart xray-manager`
+- View logs separately: `docker compose --env-file .env.unified logs -f ip-pool-manager` or `docker compose --env-file .env.unified logs -f xray-manager`
 
 ## Rollback
 
-Stop the unified project, then start each original Compose project from its original directory and environment file. The original service directories and data remain untouched by the Compose change.
+Run `docker compose --env-file .env.unified down` from the Xray Manager directory. Restore the backed-up original Xray `docker-compose.yml` if it was replaced, then start the original Xray Compose project using its unchanged `.env`. Start the IP Pool Manager from its original directory using its original Compose file and `.env`. The original data directories and secrets remain untouched by the unified Compose change.
