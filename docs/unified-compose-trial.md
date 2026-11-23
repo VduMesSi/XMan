@@ -1,13 +1,15 @@
-# Unified Compose trial
+# Unified Compose deployment
 
-This repository is the deployment entry point for the two-service Compose project. It does not merge the IP Pool Manager and Xray Manager codebases or images.
+This repository is the single deployment entry point for the two-service Compose project. It does not merge the IP Pool Manager and Xray Manager codebases or images.
 
-## Existing QNAP directories
+## Formal QNAP directory layout
 
-- IP Pool Manager: `/share/CACHEDEV1_DATA/Container/ip_pool_manager`
-- Xray Manager: `/share/CACHEDEV1_DATA/Container/xray-manager`
+- IP Pool Manager: `/share/CACHEDEV1_DATA/Container/ip-pool-manager`
+- Xray Manager and Compose project: `/share/CACHEDEV1_DATA/Container/xray-manager`
 
-The unified Compose file must be placed in the existing Xray Manager deployment directory so its relative mounts (`./config`, `./data`, `./geo`, and `./bin/xray`) continue to point to the existing Xray files.
+The unified Compose file belongs in the Xray Manager deployment directory. Its relative mounts (`./config`, `./data`, `./geo`, and `./bin/xray`) intentionally resolve from that directory.
+
+If upgrading an existing NAS installation whose IP Pool directory is still named `ip_pool_manager`, first stop both old services and make a backup. Rename the directory to `ip-pool-manager` without changing its contents, then set `IP_POOL_HOME=/share/CACHEDEV1_DATA/Container/ip-pool-manager` in the unified environment file. Do not rename the directory while either service is running.
 
 ## Service boundaries
 
@@ -15,18 +17,19 @@ The unified Compose file must be placed in the existing Xray Manager deployment 
 - `xray-manager` keeps its own image, container, host network, Xray config/state/Geo/binary mounts, and read-only `/data` mount to the pool directory.
 - There is no `depends_on` or service-to-service API dependency. Each service can be updated, restarted, and inspected independently.
 
-## Safe trial procedure
+## Deployment and cutover
 
-1. Do not modify either data directory. Back up the current Xray `docker-compose.yml` as `docker-compose.legacy.yml` and retain its existing `.env`. Keep the IP Pool Manager's original Compose file and `.env` in its own directory.
-2. Put the unified Compose file from this repository in the existing Xray Manager deployment directory as `docker-compose.yml`.
-3. Create a separate `.env.unified` in that same directory using `.env.example` as a template. Set `IP_POOL_HOME=/share/CACHEDEV1_DATA/Container/ip_pool_manager`; copy the current IP Pool Manager token from its existing `.env` into `IP_POOL_API_TOKEN`; copy the current Xray token into `XMAN_API_TOKEN`. Do not replace or overwrite the original `.env`, and do not generate new tokens.
-4. Validate with `docker compose --env-file .env.unified config -q`. Then inspect the rendered config (redact token values before sharing) and confirm the bind-mount sources resolve to the existing directories and Xray files.
-5. Do not start the unified project alongside the old projects. Both services preserve their existing container names and use host networking; duplicate containers/listeners will conflict.
-6. During an approved cutover, stop the old Xray project using its saved file: `docker compose --env-file .env -f docker-compose.legacy.yml down` from the Xray Manager directory. Stop IP Pool Manager with `docker compose down` from its original directory. Then, from the Xray Manager directory, run `docker compose --env-file .env.unified up -d`. Verify both containers, listeners, mounts, and logs.
+1. Back up the current Xray Manager Compose file and retain its existing `.env`. Keep the IP Pool Manager's original Compose file and `.env` until the unified deployment has been verified. Never overwrite the original secret files.
+2. Place this repository's `docker-compose.yml` in `/share/CACHEDEV1_DATA/Container/xray-manager`.
+3. Create `.env.unified` in that directory using `.env.example` as a template. Set `IP_POOL_HOME=/share/CACHEDEV1_DATA/Container/ip-pool-manager`; copy the existing IP Pool Manager token into `IP_POOL_API_TOKEN` and the existing Xray token into `XMAN_API_TOKEN`. Do not generate new tokens merely for the migration.
+4. Before cutover, validate with `docker compose --env-file .env.unified config -q`. Inspect the rendered bind mounts and verify every source exists. Never share rendered output without redacting token values.
+5. Stop both old containers/projects before starting the unified project. Both services retain their existing container names and use host networking, so the old and new projects cannot run side by side.
+6. From `/share/CACHEDEV1_DATA/Container/xray-manager`, start the unified project with `docker compose --env-file .env.unified up -d`.
+7. Verify both containers, management pages, listeners, logs, shared pool access, and SOCKS5/HTTP proxy connectivity before removing any backups or trial files.
 
 ## Independent operations
 
-From the Xray Manager deployment directory, always include `--env-file .env.unified` when operating the unified project:
+From the Xray Manager deployment directory, always include `--env-file .env.unified`:
 
 - Update both images: `docker compose --env-file .env.unified pull`
 - Update only IP Pool Manager: `docker compose --env-file .env.unified pull ip-pool-manager`
@@ -36,4 +39,7 @@ From the Xray Manager deployment directory, always include `--env-file .env.unif
 
 ## Rollback
 
-Run `docker compose --env-file .env.unified down` from the Xray Manager directory. Restore `docker-compose.legacy.yml` as `docker-compose.yml`, then start the original Xray project with `docker compose --env-file .env up -d`. Start IP Pool Manager from its original directory with `docker compose up -d` and its unchanged `.env`. The original data directories and secrets remain untouched by the unified Compose change.
+1. From the Xray Manager directory, stop the unified project with `docker compose --env-file .env.unified down`.
+2. Restore the saved original Xray Compose file and start the original Xray project with its unchanged `.env`.
+3. Restore the IP Pool directory name to its prior name only if required by the original deployment, then start IP Pool Manager from its original directory with its unchanged Compose file and `.env`.
+4. Do not delete or overwrite either service's data directories during rollback.
