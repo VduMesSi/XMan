@@ -31,12 +31,22 @@ class RuntimeState:
             value = self._data.get("selected_config")
             return value if isinstance(value, str) and value else None
 
-    def set_active(self, family: str, ip: str, config_path: str, config_key: str) -> None:
+    def set_active(self, family: str, ip: str, config_path: str, config_key: str,
+                   domain: str | None = None) -> None:
         if not isinstance(config_key, str) or not config_key:
             raise ValueError("config_key must be a non-empty string")
         if family not in ("ipv60", "ipv6"):
             raise ValueError("family must be ipv60 or ipv6")
         with self._lock:
+            previous_domain = self._data.get("active_domain")
+            previous_config = self._data.get("config_key")
+            if domain is None:
+                self._data.pop("active_domain", None)
+                self._data.pop("domain_updated_at", None)
+            else:
+                self._data["active_domain"] = domain
+                if previous_domain != domain or previous_config != config_key:
+                    self._data["domain_updated_at"] = time.time()
             self._data.update({
                 "active_family": family, "active_ip": ip,
                 "config_path": config_path, "config_key": config_key,

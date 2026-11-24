@@ -7,3 +7,14 @@ credentials:
   # HTTP proxy credentials only; SOCKS5 listener uses no authentication.
   http_user: CHANGE_ME_HTTP_USER
   http_password: CHANGE_ME_HTTP_PASSWORD
+
+# Domain rotation is configured per config key. Add cf2/g1/etc. only when needed.
+cf1:
+  domain_rotation_hours: [3, 6]
+  domains:
+    - e.flukey.nyc.mn
+    - fy.kite.kdns.fr
+    - no.beyd.ipv64.de
+    - ws.ausie.de5.net
+    - go.talima.ggff.net
+    - va.ulri.dpdns.org

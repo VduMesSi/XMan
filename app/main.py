@@ -83,6 +83,47 @@ class Manager:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
         return data if isinstance(data, dict) else {}
 
+    def domains_for(self, config_key: str | None) -> list[str]:
+        """Read and validate the optional domain list for the active config key."""
+        if not config_key:
+            return []
+        section = self.settings.get(config_key, {})
+        if not isinstance(section, dict):
+            return []
+        raw_domains = section.get("domains", [])
+        if not isinstance(raw_domains, list):
+            log.warning("Ignoring invalid %s.domains: expected a list", config_key)
+            return []
+        domains: list[str] = []
+        for raw in raw_domains:
+            if not isinstance(raw, str):
+                continue
+            domain = raw.strip().lower().rstrip(".")
+            if (domain and len(domain) <= 253
+                    and re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}", domain)
+                    and domain not in domains):
+                domains.append(domain)
+        return domains
+
+    def next_domain_rotation_delay(self, config_key: str) -> float:
+        section = self.settings.get(config_key, {})
+        raw = section.get("domain_rotation_hours", [3, 6]) if isinstance(section, dict) else [3, 6]
+        try:
+            minimum, maximum = float(raw[0]), float(raw[1])
+            if not (0.25 <= minimum <= maximum <= 24):
+                raise ValueError
+        except (TypeError, ValueError, IndexError, KeyError):
+            log.warning("Invalid %s.domain_rotation_hours; using 3–6 hours", config_key)
+            minimum, maximum = 3.0, 6.0
+        return random.uniform(minimum * 3600, maximum * 3600)
+
+    def _choose_domain(self, config_key: str, current: str | None = None) -> str | None:
+        domains = self.domains_for(config_key)
+        if not domains:
+            return None
+        choices = [item for item in domains if item != current] or domains
+        return random.choice(choices)
+
     @staticmethod
     def wan_alive(address_family: int = socket.AF_INET6) -> bool:
         """Probe WAN reachability using the same IP family as the managed exit."""
@@ -261,10 +302,13 @@ class Manager:
                     raise RuntimeError("Set unique HTTP proxy credentials; CHANGE_ME placeholders are rejected")
                 def secret(key: str) -> str:
                     return os.getenv("XMAN_" + key.upper()) or str(auth[key])
+                domains = self.domains_for(config_key)
+                current_domain = active.get("active_domain") if active.get("config_key") == config_key else None
+                domain = current_domain if current_domain in domains else self._choose_domain(config_key)
                 built = build_runtime_config(
                     base, ip, str(proxy.get("listen_host", "0.0.0.0")),
                     int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
-                    secret("http_user"), secret("http_password"),
+                    secret("http_user"), secret("http_password"), domain=domain,
                 )
                 try:
                     self.xray.apply(built)
@@ -275,10 +319,56 @@ class Manager:
                     self.pools.mark_result(family, ip, False)
                     last_error = "proxy end-to-end verification failed"
                     continue
-                self.state.set_active(family, ip, str(self.xray.config_path), config_key)
+                self.state.set_active(family, ip, str(self.xray.config_path), config_key, domain=domain)
                 self.pools.mark_result(family, ip, True)
-                return {"ok": True, "family": family, "config": config_key, "ip": ip, "xray": self.xray.status()}
+                return {"ok": True, "family": family, "config": config_key, "ip": ip,
+                        "domain": domain, "xray": self.xray.status()}
             raise RuntimeError(last_error)
+        finally:
+            self._rotation_lock.release()
+
+    def rotate_domain(self, config_key: str) -> dict[str, Any]:
+        """Rotate only SNI/WS Host while keeping the currently active exit IP."""
+        if config_key not in self.configs:
+            raise ValueError(f"unknown config: {config_key}")
+        if not self._rotation_lock.acquire(blocking=False):
+            raise RuntimeError("rotation already in progress")
+        try:
+            active = self.state.get()
+            if active.get("config_key") != config_key or not active.get("active_ip"):
+                raise RuntimeError("active config changed; domain rotation skipped")
+            domains = self.domains_for(config_key)
+            if len(domains) < 2:
+                return {"ok": True, "config": config_key, "domain": active.get("active_domain"),
+                        "skipped": "fewer than two configured domains"}
+            current = active.get("active_domain")
+            domain = self._choose_domain(config_key, current)
+            if not domain or domain == current:
+                return {"ok": True, "config": config_key, "domain": current, "skipped": "no alternate domain"}
+            base_path = self.configs[config_key][1]
+            if not base_path.is_file():
+                raise FileNotFoundError(f"Missing {config_key} template: {base_path}")
+            base = json.loads(base_path.read_text(encoding="utf-8"))
+            proxy = self.settings.get("proxy", {})
+            auth = self.settings.get("credentials", {})
+            required = ("http_user", "http_password")
+            if any(not (os.getenv("XMAN_" + key.upper()) or str(auth.get(key, "")).strip())
+                   or str(os.getenv("XMAN_" + key.upper()) or auth.get(key, "")).startswith("CHANGE_ME")
+                   for key in required):
+                raise RuntimeError("Set unique HTTP proxy credentials; CHANGE_ME placeholders are rejected")
+            def secret(key: str) -> str:
+                return os.getenv("XMAN_" + key.upper()) or str(auth[key])
+            built = build_runtime_config(
+                base, str(active["active_ip"]), str(proxy.get("listen_host", "0.0.0.0")),
+                int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
+                secret("http_user"), secret("http_password"), domain=domain,
+            )
+            self.xray.apply(built)
+            self.state.set_active(str(active["active_family"]), str(active["active_ip"]),
+                                  str(self.xray.config_path), config_key, domain=domain)
+            log.info("Rotated domain for %s: %s -> %s (IP unchanged)", config_key, current, domain)
+            return {"ok": True, "config": config_key, "ip": active["active_ip"],
+                    "domain": domain, "xray": self.xray.status()}
         finally:
             self._rotation_lock.release()
 
@@ -302,10 +392,32 @@ async def rotation_scheduler() -> None:
         await asyncio.sleep(random.uniform(120, 240))
 
     next_rotation = time.monotonic() + manager.next_rotation_delay()
+    domain_config_key = manager.state.get_selected_config()
+    next_domain_rotation = (time.monotonic() + manager.next_domain_rotation_delay(domain_config_key)
+                            if domain_config_key in manager.configs
+                            and len(manager.domains_for(domain_config_key)) > 1 else None)
     next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
     while True:
         await asyncio.sleep(20)
         now = time.monotonic()
+        selected_for_domain = manager.state.get_selected_config()
+        if selected_for_domain not in manager.configs:
+            selected_for_domain = next(iter(manager.configs), None)
+        if selected_for_domain != domain_config_key:
+            domain_config_key = selected_for_domain
+            next_domain_rotation = (now + manager.next_domain_rotation_delay(domain_config_key)
+                                    if domain_config_key in manager.configs
+                                    and len(manager.domains_for(domain_config_key)) > 1 else None)
+        if next_domain_rotation is not None and now >= next_domain_rotation:
+            try:
+                if domain_config_key in manager.configs:
+                    await asyncio.to_thread(manager.rotate_domain, domain_config_key)
+                    next_domain_rotation = time.monotonic() + manager.next_domain_rotation_delay(domain_config_key)
+                else:
+                    next_domain_rotation = None
+            except Exception:
+                log.exception("Scheduled domain rotation failed; retrying after a short backoff")
+                next_domain_rotation = time.monotonic() + random.uniform(120, 300)
         if now >= next_health:
             try:
                 await asyncio.to_thread(manager.health_check)
