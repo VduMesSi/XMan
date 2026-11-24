@@ -100,7 +100,7 @@ class Manager:
                 continue
             domain = raw.strip().lower().rstrip(".")
             if (domain and len(domain) <= 253
-                    and re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}", domain)
+                    and re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain)
                     and domain not in domains):
                 domains.append(domain)
         return domains
@@ -252,7 +252,8 @@ class Manager:
         result["config"] = config_key
         return result
 
-    def rotate(self, family: str, config_key: str | None = None) -> dict[str, Any]:
+    def rotate(self, family: str, config_key: str | None = None,
+               rotate_domain: bool = False) -> dict[str, Any]:
         if family not in ("ipv60", "ipv6"):
             raise ValueError("family must be ipv60 or ipv6")
         if config_key is None:
@@ -304,7 +305,8 @@ class Manager:
                     return os.getenv("XMAN_" + key.upper()) or str(auth[key])
                 domains = self.domains_for(config_key)
                 current_domain = active.get("active_domain") if active.get("config_key") == config_key else None
-                domain = current_domain if current_domain in domains else self._choose_domain(config_key)
+                domain = (self._choose_domain(config_key, current_domain) if rotate_domain
+                          else current_domain if current_domain in domains else self._choose_domain(config_key))
                 built = build_runtime_config(
                     base, ip, str(proxy.get("listen_host", "0.0.0.0")),
                     int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
@@ -316,7 +318,10 @@ class Manager:
                     if not self.wan_alive():
                         last_error = "WAN unavailable during proxy verification; candidate not penalized"
                         break
-                    self.pools.mark_result(family, ip, False)
+                    if domain is None:
+                        self.pools.mark_result(family, ip, False)
+                    else:
+                        log.warning("Proxy verification failed with domain %s; not penalizing exit IP", domain)
                     last_error = "proxy end-to-end verification failed"
                     continue
                 self.state.set_active(family, ip, str(self.xray.config_path), config_key, domain=domain)
@@ -408,7 +413,9 @@ async def rotation_scheduler() -> None:
             next_domain_rotation = (now + manager.next_domain_rotation_delay(domain_config_key)
                                     if domain_config_key in manager.configs
                                     and len(manager.domains_for(domain_config_key)) > 1 else None)
-        if next_domain_rotation is not None and now >= next_domain_rotation:
+        domain_due = next_domain_rotation is not None and now >= next_domain_rotation
+        ip_due = now >= next_rotation
+        if domain_due and not ip_due:
             try:
                 if domain_config_key in manager.configs:
                     await asyncio.to_thread(manager.rotate_domain, domain_config_key)
@@ -424,7 +431,7 @@ async def rotation_scheduler() -> None:
             except Exception:
                 log.exception("Proxy health recovery failed")
             next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
-        if now >= next_rotation:
+        if ip_due:
             selected = manager.state.get_selected_config()
             if selected not in manager.configs:
                 selected = next(iter(manager.configs), None)
@@ -434,8 +441,10 @@ async def rotation_scheduler() -> None:
                 continue
             family = manager.configs[selected][0]
             try:
-                await asyncio.to_thread(manager.rotate, family, selected)
+                await asyncio.to_thread(manager.rotate, family, selected, domain_due)
                 next_rotation = time.monotonic() + manager.next_rotation_delay()
+                if domain_due and selected == domain_config_key:
+                    next_domain_rotation = time.monotonic() + manager.next_domain_rotation_delay(domain_config_key)
             except Exception:
                 log.exception("Scheduled rotation failed; retrying after a short backoff")
                 next_rotation = time.monotonic() + random.uniform(120, 300)
