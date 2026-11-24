@@ -39,6 +39,10 @@ The shared directory is selected with `IP_POOL_HOME` in the project-level `.env`
 
 Xray Manager discovers all regular files matching `config_*.json` in the mounted `config` directory at process startup. The suffix (case-insensitive) is the config key. Names beginning with `cf` use the `ipv60` pool; names beginning with `g` use the `ipv6` pool. The dashboard lists the discovered templates dynamically. Adding, removing, or renaming a template requires restarting Xray Manager. No fixed four-config list is maintained in application code.
 
+The current flat VLESS outbound format is supported: `settings.address`, `settings.port`, `settings.email`, `settings.id`, and `settings.encryption` are stored directly under `settings`. XMan changes only `settings.address` to the selected pool IP; it preserves the template's TLS, WebSocket, mux, identity, and encryption settings. Legacy VLESS/VMess `settings.vnext` templates remain supported during migration. For legacy WebSocket+TLS templates only, the existing HTTP/1.1 ALPN workaround remains in effect. The flat VLESS format does not have ALPN injected by XMan.
+
+Templates are external NAS-mounted files, not committed source files. Update each active `config_*.json` template on the NAS to the flat VLESS format before switching production templates to it.
+
 ## Routing baseline
 
 The application generates the routing rules in `app/proxy/config_builder.py`:

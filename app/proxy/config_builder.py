@@ -8,10 +8,32 @@ class ConfigError(ValueError):
     pass
 
 
-def vnext_outbounds(config: dict[str, Any]) -> list[dict[str, Any]]:
-    return [outbound for outbound in config.get("outbounds", [])
-            if isinstance((outbound.get("settings") or {}).get("vnext"), list)
-            and (outbound.get("settings") or {}).get("vnext")]
+def proxy_outbounds(config: dict[str, Any]) -> list[dict[str, Any]]:
+    """Find flat VLESS outbounds and legacy VLESS/VMess vnext outbounds."""
+    outbounds = config.get("outbounds", [])
+    if not isinstance(outbounds, list):
+        return []
+
+    found: list[dict[str, Any]] = []
+    for outbound in outbounds:
+        if not isinstance(outbound, dict):
+            continue
+        settings = outbound.get("settings")
+        if not isinstance(settings, dict):
+            continue
+
+        # Current Xray VLESS format: connection parameters live directly in
+        # settings instead of settings.vnext[0].
+        flat_vless = (
+            outbound.get("protocol") == "vless"
+            and isinstance(settings.get("address"), str)
+            and bool(settings["address"].strip())
+        )
+        # Keep existing VMess and older VLESS templates working during migration.
+        legacy_vnext = isinstance(settings.get("vnext"), list) and bool(settings["vnext"])
+        if flat_vless or legacy_vnext:
+            found.append(outbound)
+    return found
 
 
 def build_runtime_config(
@@ -19,31 +41,52 @@ def build_runtime_config(
     http_port: int, socks_port: int,
     http_user: str, http_password: str,
 ) -> dict[str, Any]:
-    """Clone the known-good proxy template; patch vnext IPs and add LAN inbounds."""
+    """Clone the template, patch its proxy address, and add LAN inbounds."""
     config = copy.deepcopy(base)
-    proxy_outbounds = vnext_outbounds(config)
+    proxy_outbounds = proxy_outbounds_for_config(config)
     if not proxy_outbounds:
-        raise ConfigError("base config has no VLESS/VMess vnext outbound")
+        raise ConfigError("base config has no supported flat VLESS or legacy vnext outbound")
+
     proxy_tag = proxy_outbounds[0].get("tag")
     if not proxy_tag:
-        raise ConfigError("the first vnext outbound must have a tag")
-    for outbound in proxy_outbounds:
-        for node in outbound["settings"]["vnext"]:
-            if not isinstance(node, dict) or not node.get("address"):
-                raise ConfigError("invalid vnext node: missing address")
-            node["address"] = exit_ip
+        raise ConfigError("the first proxy outbound must have a tag")
 
-        # Xray WebSocket transport requires HTTP/1.1. Advertising h2 can make
-        # the peer negotiate HTTP/2, which the WebSocket transport cannot parse.
-        stream_settings = outbound.get("streamSettings")
-        if (isinstance(stream_settings, dict)
-                and stream_settings.get("network") == "ws"
-                and stream_settings.get("security") == "tls"):
-            tls_settings = stream_settings.get("tlsSettings")
-            if not isinstance(tls_settings, dict):
-                tls_settings = {}
-                stream_settings["tlsSettings"] = tls_settings
-            tls_settings["alpn"] = ["http/1.1"]
+    for outbound in proxy_outbounds:
+        settings = outbound["settings"]
+        nodes = settings.get("vnext")
+
+        if isinstance(nodes, list) and nodes:
+            # Legacy VLESS/VMess format.
+            for node in nodes:
+                if not isinstance(node, dict) or not node.get("address"):
+                    raise ConfigError("invalid vnext node: missing address")
+                node["address"] = exit_ip
+
+            # Preserve the existing WebSocket workaround only for legacy
+            # templates. The new flat VLESS format is passed through unchanged.
+            stream_settings = outbound.get("streamSettings")
+            if (isinstance(stream_settings, dict)
+                    and stream_settings.get("network") == "ws"
+                    and stream_settings.get("security") == "tls"):
+                tls_settings = stream_settings.get("tlsSettings")
+                if not isinstance(tls_settings, dict):
+                    tls_settings = {}
+                    stream_settings["tlsSettings"] = tls_settings
+                tls_settings["alpn"] = ["http/1.1"]
+            continue
+
+        # Current flat VLESS format. Only the dynamic exit address is managed;
+        # TLS, WebSocket, mux, email, UUID and encryption values remain as
+        # defined by the selected config template.
+        if outbound.get("protocol") != "vless":
+            raise ConfigError("flat outbound settings are supported only for VLESS")
+        address = settings.get("address")
+        port = settings.get("port")
+        if not isinstance(address, str) or not address.strip():
+            raise ConfigError("invalid VLESS outbound: missing settings.address")
+        if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+            raise ConfigError("invalid VLESS outbound: settings.port must be between 1 and 65535")
+        settings["address"] = exit_ip
 
     # Do not carry over workstation-local listeners from the source template.
     inbounds = []
@@ -70,7 +113,8 @@ def build_runtime_config(
     log_config["loglevel"] = "warning"
     config["log"] = log_config
 
-    tags = {item.get("tag") for item in config.get("outbounds", [])}
+    outbounds = config.get("outbounds", [])
+    tags = {item.get("tag") for item in outbounds if isinstance(item, dict)}
     if "direct" not in tags:
         config.setdefault("outbounds", []).append({"tag": "direct", "protocol": "freedom", "settings": {}})
     config["routing"] = {
@@ -82,3 +126,8 @@ def build_runtime_config(
         ],
     }
     return config
+
+
+def proxy_outbounds_for_config(config: dict[str, Any]) -> list[dict[str, Any]]:
+    """Internal alias kept separate to make config mutation explicit."""
+    return proxy_outbounds(config)
