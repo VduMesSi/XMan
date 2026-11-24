@@ -8,6 +8,17 @@ credentials:
   http_user: CHANGE_ME_HTTP_USER
   http_password: CHANGE_ME_HTTP_PASSWORD
 
+# IPv6 WAN reachability probes use DNS AAAA resolution and TCP connectivity.
+# At least one target must be reachable. USTC was verified on the current NAS;
+# NJU is a secondary university-network target.
+wan_check:
+  ipv6:
+    targets:
+      - ipv6.ustc.edu.cn
+      - test6.nju.edu.cn
+    port: 443
+    timeout: 5
+
 # Domain rotation is configured per config key. Add cf2/g1/etc. only when needed.
 cf1:
   domain_rotation_hours: [3, 6]
