@@ -43,15 +43,15 @@ def build_runtime_config(
 ) -> dict[str, Any]:
     """Clone the template, patch its proxy address, and add LAN inbounds."""
     config = copy.deepcopy(base)
-    proxy_outbounds = proxy_outbounds_for_config(config)
-    if not proxy_outbounds:
+    proxy_items = proxy_outbounds(config)
+    if not proxy_items:
         raise ConfigError("base config has no supported flat VLESS or legacy vnext outbound")
 
-    proxy_tag = proxy_outbounds[0].get("tag")
+    proxy_tag = proxy_items[0].get("tag")
     if not proxy_tag:
         raise ConfigError("the first proxy outbound must have a tag")
 
-    for outbound in proxy_outbounds:
+    for outbound in proxy_items:
         settings = outbound["settings"]
         nodes = settings.get("vnext")
 
@@ -126,8 +126,3 @@ def build_runtime_config(
         ],
     }
     return config
-
-
-def proxy_outbounds_for_config(config: dict[str, Any]) -> list[dict[str, Any]]:
-    """Internal alias kept separate to make config mutation explicit."""
-    return proxy_outbounds(config)
