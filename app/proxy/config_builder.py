@@ -39,9 +39,9 @@ def proxy_outbounds(config: dict[str, Any]) -> list[dict[str, Any]]:
 def build_runtime_config(
     base: dict[str, Any], exit_ip: str, bind_host: str,
     http_port: int, socks_port: int,
-    http_user: str, http_password: str,
+    http_user: str, http_password: str, domain: str | None = None,
 ) -> dict[str, Any]:
-    """Clone the template, patch its proxy address, and add LAN inbounds."""
+    """Clone the template, patch its proxy address/domain, and add LAN inbounds."""
     config = copy.deepcopy(base)
     proxy_items = proxy_outbounds(config)
     if not proxy_items:
@@ -53,6 +53,26 @@ def build_runtime_config(
 
     for outbound in proxy_items:
         settings = outbound["settings"]
+        if domain is not None:
+            stream_settings = outbound.get("streamSettings")
+            if not isinstance(stream_settings, dict):
+                raise ConfigError("domain rotation requires streamSettings")
+            if stream_settings.get("security") != "tls" or stream_settings.get("network") != "ws":
+                raise ConfigError("domain rotation requires a TLS WebSocket outbound")
+            tls_settings = stream_settings.get("tlsSettings")
+            ws_settings = stream_settings.get("wsSettings")
+            if not isinstance(tls_settings, dict) or not isinstance(ws_settings, dict):
+                raise ConfigError("domain rotation requires tlsSettings and wsSettings")
+            if "serverName" not in tls_settings:
+                raise ConfigError("domain rotation requires tlsSettings.serverName")
+            tls_settings["serverName"] = domain
+            if "host" in ws_settings:
+                ws_settings["host"] = domain
+            else:
+                headers = ws_settings.get("headers")
+                if not isinstance(headers, dict) or "Host" not in headers:
+                    raise ConfigError("domain rotation requires wsSettings.host or wsSettings.headers.Host")
+                headers["Host"] = domain
         nodes = settings.get("vnext")
 
         if isinstance(nodes, list) and nodes:
