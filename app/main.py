@@ -124,25 +124,77 @@ class Manager:
         choices = [item for item in domains if item != current] or domains
         return random.choice(choices)
 
-    @staticmethod
-    def wan_alive(address_family: int = socket.AF_INET6) -> bool:
-        """Probe WAN reachability using the same IP family as the managed exit."""
-        probes = {
-            socket.AF_INET: ("1.1.1.1", "223.5.5.5"),
-            socket.AF_INET6: ("2606:4700:4700::1111", "2001:4860:4860::8888"),
-        }
-        hosts = probes.get(address_family)
-        if hosts is None:
+    def wan_alive(self, address_family: int = socket.AF_INET6) -> bool:
+        """Probe WAN reachability with family-specific TCP/443 targets."""
+        if address_family == socket.AF_INET:
+            for host in ("1.1.1.1", "223.5.5.5"):
+                try:
+                    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as conn:
+                        conn.settimeout(2)
+                        conn.connect((host, 443))
+                        return True
+                except OSError as exc:
+                    log.warning("IPv4 WAN probe failed: target=%s:443 error=%s: %s",
+                                host, type(exc).__name__, exc)
+            log.warning("IPv4 WAN probe failed: all targets unreachable")
+            return False
+
+        if address_family != socket.AF_INET6:
             raise ValueError("address_family must be socket.AF_INET or socket.AF_INET6")
-        for host in hosts:
-            address = (host, 443, 0, 0) if address_family == socket.AF_INET6 else (host, 443)
-            try:
-                with socket.socket(address_family, socket.SOCK_STREAM) as conn:
-                    conn.settimeout(2)
-                    conn.connect(address)
-                    return True
-            except OSError:
+
+        wan_check = self.settings.get("wan_check", {})
+        ipv6_check = wan_check.get("ipv6", {}) if isinstance(wan_check, dict) else {}
+        configured_targets = ipv6_check.get("targets") if isinstance(ipv6_check, dict) else None
+        targets = configured_targets or ("ipv6.ustc.edu.cn", "test6.nju.edu.cn")
+        if not isinstance(targets, (list, tuple)) or not targets:
+            log.warning("IPv6 WAN probe configuration invalid; no targets configured")
+            return False
+        try:
+            port = int(ipv6_check.get("port", 443))
+            timeout = float(ipv6_check.get("timeout", 5))
+            if not 1 <= port <= 65535 or not 0.5 <= timeout <= 30:
+                raise ValueError
+        except (TypeError, ValueError):
+            log.warning("Invalid wan_check.ipv6 port/timeout; using port=443 timeout=5s")
+            port, timeout = 443, 5.0
+
+        for raw_host in targets:
+            if not isinstance(raw_host, str) or not raw_host.strip():
+                log.warning("Skipping invalid IPv6 WAN probe target: %r", raw_host)
                 continue
+            host = raw_host.strip()
+            try:
+                addresses = socket.getaddrinfo(host, port, socket.AF_INET6, socket.SOCK_STREAM)
+            except socket.gaierror as exc:
+                log.warning("IPv6 WAN probe DNS failed: target=%s error=%s: %s",
+                            host, type(exc).__name__, exc)
+                continue
+            if not addresses:
+                log.warning("IPv6 WAN probe DNS returned no AAAA address: target=%s", host)
+                continue
+
+            connected = False
+            seen: set[tuple[str, int]] = set()
+            for family, socktype, proto, _, sockaddr in addresses:
+                endpoint = (sockaddr[0], sockaddr[1])
+                if endpoint in seen:
+                    continue
+                seen.add(endpoint)
+                try:
+                    with socket.socket(family, socktype, proto) as conn:
+                        conn.settimeout(timeout)
+                        conn.connect(sockaddr)
+                    log.info("IPv6 WAN probe succeeded: target=%s address=[%s]:%s",
+                             host, endpoint[0], endpoint[1])
+                    connected = True
+                    break
+                except OSError as exc:
+                    log.warning("IPv6 WAN probe TCP failed: target=%s address=[%s]:%s error=%s: %s",
+                                host, endpoint[0], endpoint[1], type(exc).__name__, exc)
+            if connected:
+                return True
+
+        log.warning("IPv6 WAN probe failed: all configured university targets unreachable")
         return False
 
     def bootstrap(self) -> bool:
