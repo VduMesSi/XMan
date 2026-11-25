@@ -40,6 +40,13 @@ class RuntimeState:
         with self._lock:
             previous_domain = self._data.get("active_domain")
             previous_config = self._data.get("config_key")
+            previous_ip = self._data.get("active_ip")
+            previous_family = self._data.get("active_family")
+            now = time.time()
+            if previous_ip != ip or previous_family != family or previous_config != config_key:
+                self._data["ip_updated_at"] = now
+            elif not self._data.get("ip_updated_at"):
+                self._data["ip_updated_at"] = self._data.get("updated_at", now)
             if domain is None:
                 self._data.pop("active_domain", None)
                 self._data.pop("domain_updated_at", None)
@@ -50,7 +57,7 @@ class RuntimeState:
             self._data.update({
                 "active_family": family, "active_ip": ip,
                 "config_path": config_path, "config_key": config_key,
-                "selected_config": config_key, "updated_at": time.time(),
+                "selected_config": config_key, "updated_at": now,
                 "revision": int(self._data.get("revision", 0)) + 1,
             })
             self._save()
