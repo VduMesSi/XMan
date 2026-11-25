@@ -7,15 +7,28 @@
 <style>
 :root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0b1220;color:#e5e7eb}
 *{box-sizing:border-box}body{margin:0;padding:28px 22px;max-width:1080px;margin-inline:auto}
-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:4px}
 h1{font-size:25px;margin:0}.header-actions{display:flex;align-items:center;gap:10px}
+.access-hint{font-size:12px;color:#94a3b8;margin:0 0 20px}
 button{border:0;border-radius:8px;padding:10px 15px;background:#2563eb;color:#fff;font-weight:600;cursor:pointer}
 button.secondary{background:#334155}button:disabled{opacity:.5;cursor:wait}
 .card{background:#172235;border:1px solid #29384e;border-radius:14px;padding:18px;margin:14px 0}
 .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 h2{font-size:16px;margin:0}.config-list{display:flex;flex-wrap:wrap;gap:9px}
 .config-list button{margin:0}.config-list button.selected{background:#0f766e}
-.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ip-list{display:flex;flex-wrap:wrap;gap:6px}
+.ip-chip{font-size:13px;font-weight:600;background:#1e3a5f;color:#bfdbfe;padding:5px 8px;border-radius:6px;overflow-wrap:anywhere}
+.domain-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.domain-item{background:#101b2d;border:1px solid #29384e;border-radius:9px;padding:11px;min-width:0}
+.domain-key{font-weight:650;color:#cbd5e1;margin-bottom:7px}
+.domain-name{font-size:13px;color:#94a3b8;overflow-wrap:anywhere;padding:3px 0}
+.domain-name.current{color:#34d399}
+.fault-list{display:grid;gap:9px}
+.fault-item{border-left:3px solid #f59e0b;background:#101b2d;padding:9px 11px;border-radius:5px;min-width:0}
+.fault-meta{font-size:11px;color:#94a3b8;margin-bottom:4px}
+.fault-message{font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}
+.fault-empty{color:#94a3b8;font-size:13px}
 .metric{background:#101b2d;border:1px solid #29384e;border-radius:11px;padding:15px;min-width:0}
 .metric-label{font-size:12px;color:#94a3b8;margin-bottom:9px}.metric-value{font-size:21px;font-weight:650;overflow-wrap:anywhere}
 .metric-sub{font-size:12px;color:#94a3b8;margin-top:6px}
@@ -38,6 +51,7 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
     <button id="token-open" class="secondary" type="button">Token</button>
   </div>
 </header>
+<p id="access-hint" class="access-hint">HTTP 7578 · SOCKS5 7579 · API 7580</p>
 
 <section class="card">
   <div class="section-head"><h2>Config</h2><span id="selected-config" class="status-line">—</span></div>
@@ -51,16 +65,25 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
     <button id="refresh" class="secondary" type="button">刷新</button>
   </div>
   <div class="metrics">
-    <div class="metric"><div class="metric-label">Active IP</div><div id="active-ip" class="metric-value">—</div><div id="active-family" class="metric-sub">出口地址</div></div>
+    <div class="metric"><div class="metric-label">Active IP（运行节点）</div><div id="active-ip" class="ip-list"><span class="metric-sub">—</span></div><div id="active-family" class="metric-sub">当前运行配置中的出口地址</div></div>
     <div class="metric"><div class="metric-label">IP 运行时长</div><div id="ip-uptime" class="metric-value">—</div><div class="metric-sub">当前出口持续时间</div></div>
-    <div class="metric"><div class="metric-label">有效 IP 总数</div><div id="pool-total" class="metric-value">—</div><div class="metric-sub">两个 Pool 可用地址</div></div>
-    <div class="metric"><div class="metric-label">Access 端口</div><div id="access-ports" class="metric-value">—</div><div class="metric-sub">HTTP / SOCKS5 / API</div></div>
+    <div class="metric"><div class="metric-label">优选库 IP</div><div id="pool-total" class="metric-value">—</div><div class="metric-sub">永久库地址总数（CF + G）</div></div>
   </div>
   <div class="pools">
     <span>ipv60 Pool：<strong id="pool-ipv60">—</strong></span>
     <span>ipv6 Pool：<strong id="pool-ipv6">—</strong></span>
     <span>Xray：<strong id="xray-state">—</strong></span>
   </div>
+</section>
+
+<section class="card">
+  <div class="section-head"><h2>Domain 配置</h2><span class="status-line">CF / G 系列</span></div>
+  <div id="domain-list" class="domain-list"><span class="fault-empty">读取中…</span></div>
+</section>
+
+<section class="card">
+  <div class="section-head"><h2>近期运行故障</h2><span class="status-line">最近 20 条 · 跨重启保留</span></div>
+  <div id="fault-list" class="fault-list"><span class="fault-empty">暂无记录</span></div>
 </section>
 
 <dialog id="token-dialog">
@@ -102,18 +125,44 @@ async function refresh(){
  try{
   const [data,configs]=await Promise.all([api("/api/v1/status"),api("/api/v1/configs")]);
   const active=data.active||{},pools=data.pools||{},access=data.access||{};
-  $("active-ip").textContent=active.active_ip||"暂无出口";
-  $("active-family").textContent=active.active_family||"—";
-  const updated=Number(active.updated_at);
+  const runtimeIps=Array.isArray(data.runtime_ips)&&data.runtime_ips.length?data.runtime_ips:(active.active_ip?[active.active_ip]:[]);
+  const ipContainer=$("active-ip");ipContainer.replaceChildren();
+  if(runtimeIps.length)runtimeIps.forEach(ip=>{const chip=document.createElement("span");chip.className="ip-chip";chip.textContent=ip;ipContainer.appendChild(chip);});
+  else ipContainer.textContent="暂无运行节点";
+  $("active-family").textContent=(active.active_family||"—")+" · "+(active.config_key||"未选择配置");
+  const updated=Number(active.ip_updated_at||active.updated_at);
   $("ip-uptime").textContent=updated>0?duration(Math.max(0,Date.now()/1000-updated)):"—";
-  const v60=Number(pools.ipv60?.available||0),v6=Number(pools.ipv6?.available||0);
-  $("pool-ipv60").textContent=v60;
-  $("pool-ipv6").textContent=v6;
-  $("pool-total").textContent=v60+v6;
-  $("access-ports").textContent=(access.http_port??"—")+" / "+(access.socks5_port??"—")+" / "+(access.api_port??"—");
+  const total60=Number(pools.ipv60?.total||0),total6=Number(pools.ipv6?.total||0);
+  $("pool-ipv60").textContent=Number(pools.ipv60?.available||0)+" 可用 / "+total60+" 总计";
+  $("pool-ipv6").textContent=Number(pools.ipv6?.available||0)+" 可用 / "+total6+" 总计";
+  $("pool-total").textContent=total60+total6;
+  $("access-hint").textContent="HTTP "+(access.http_port??"—")+" · SOCKS5 "+(access.socks5_port??"—")+" · API "+(access.api_port??"—");
   $("xray-state").textContent=data.xray?.running?"运行中":"未运行";
   $("xray-state").className=data.xray?.running?"ok":"bad";
   $("selected-config").textContent=configs.selected||"—";
+  const domainContainer=$("domain-list");domainContainer.replaceChildren();
+  const configItems=Array.isArray(configs.configs)?configs.configs:[];
+  if(!configItems.length)domainContainer.textContent="未发现配置";
+  configItems.forEach(item=>{
+   const card=document.createElement("div");card.className="domain-item";
+   const heading=document.createElement("div");heading.className="domain-key";heading.textContent=item.key+" · "+(item.family==="ipv60"?"CF":"G")+(item.active?" · 当前运行":"");
+   card.appendChild(heading);
+   const domains=Array.isArray(item.domains)?item.domains:[];
+   if(!domains.length){const empty=document.createElement("div");empty.className="domain-name";empty.textContent="未配置 domain";card.appendChild(empty);}
+   domains.forEach(domain=>{const line=document.createElement("div");line.className="domain-name"+(domain===item.current_domain?" current":"");line.textContent=(domain===item.current_domain?"● 当前使用 · ":"")+domain;card.appendChild(line);});
+   domainContainer.appendChild(card);
+  });
+  const faultContainer=$("fault-list");faultContainer.replaceChildren();
+  const faults=Array.isArray(data.faults)?data.faults:[];
+  if(!faults.length){const empty=document.createElement("span");empty.className="fault-empty";empty.textContent="暂无记录";faultContainer.appendChild(empty);}
+  faults.forEach(fault=>{
+   const item=document.createElement("div");item.className="fault-item";
+   const meta=document.createElement("div");meta.className="fault-meta";
+   const when=fault.timestamp?new Date(fault.timestamp).toLocaleString():"时间未知";
+   meta.textContent=when+" · "+(fault.level||"WARNING")+" · "+(fault.source||"manager");
+   const message=document.createElement("div");message.className="fault-message";message.textContent=fault.message||"";
+   item.append(meta,message);faultContainer.appendChild(item);
+  });
   const container=$("config-options");container.replaceChildren();
   if(!configs.configs?.length){container.textContent="—";}
   else configs.configs.forEach(item=>{
