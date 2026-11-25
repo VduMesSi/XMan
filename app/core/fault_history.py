@@ -32,8 +32,11 @@ class FaultHistory(logging.Handler):
 
     @staticmethod
     def _safe_message(message: str) -> str:
-        message = re.sub(r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)\\S+", r"\\1[REDACTED]", message)
-        message = re.sub(r"(?i)((?:password|passwd|token|secret)\\s*[:=]\\s*)[^\\s,;]+", r"\\1[REDACTED]", message)
+        message = re.sub(r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+", r"\1[REDACTED]", message)
+        message = re.sub(r"(?i)((?:password|passwd|token|secret)\s*[:=]\s*)[^\s,;]+", r"\1[REDACTED]", message)
+        for key, value in os.environ.items():
+            if any(marker in key.upper() for marker in ("TOKEN", "PASSWORD", "SECRET")) and value and len(value) >= 6:
+                message = message.replace(value, "[REDACTED]")
         return message[:1000]
 
     def emit(self, record: logging.LogRecord) -> None:
