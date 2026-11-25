@@ -130,7 +130,7 @@ async function refresh(){
   if(runtimeIps.length)runtimeIps.forEach(ip=>{const chip=document.createElement("span");chip.className="ip-chip";chip.textContent=ip;ipContainer.appendChild(chip);});
   else ipContainer.textContent="暂无运行节点";
   $("active-family").textContent=(active.active_family||"—")+" · "+(active.config_key||"未选择配置");
-  const updated=Number(active.updated_at);
+  const updated=Number(active.ip_updated_at||active.updated_at);
   $("ip-uptime").textContent=updated>0?duration(Math.max(0,Date.now()/1000-updated)):"—";
   const total60=Number(pools.ipv60?.total||0),total6=Number(pools.ipv6?.total||0);
   $("pool-ipv60").textContent=Number(pools.ipv60?.available||0)+" 可用 / "+total60+" 总计";
