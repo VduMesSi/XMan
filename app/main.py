@@ -20,6 +20,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 
 from .core.pool import PoolRepository
+from .core.fault_history import FaultHistory
 from .core.runtime_state import RuntimeState
 from .core.selector import choose_ip
 from .proxy.config_builder import build_runtime_config
@@ -27,6 +28,8 @@ from .services.xray_process import LocalProxyError, ProxyVerificationError, Xray
 from .services.geo_manager import GeoManager
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+fault_history = FaultHistory()
+logging.getLogger().addHandler(fault_history)
 log = logging.getLogger("xray-manager")
 
 def discover_config_files(config_dir: Path) -> dict[str, tuple[str, Path]]:
@@ -291,7 +294,9 @@ class Manager:
                 {"key": key, "family": family, "filename": path.name,
                  "available": path.is_file(),
                  "selected": key == selected,
-                 "active": key == active.get("config_key")}
+                 "active": key == active.get("config_key"),
+                 "current_domain": active.get("active_domain") if key == active.get("config_key") else None,
+                 "domains": self.domains_for(key)}
                 for key, (family, path) in self.configs.items()
             ],
         }
@@ -528,10 +533,40 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "service": "xray-manager"}
 
 
+def runtime_proxy_ips() -> list[str]:
+    """Read all configured proxy outbound addresses from the committed Xray runtime."""
+    path = manager.xray.config_path
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    found: list[str] = []
+    outbounds = config.get("outbounds", [])
+    if not isinstance(outbounds, list):
+        return []
+    for outbound in outbounds:
+        if not isinstance(outbound, dict) or outbound.get("protocol") not in ("vless", "vmess"):
+            continue
+        settings = outbound.get("settings")
+        if not isinstance(settings, dict):
+            continue
+        addresses: list[Any] = []
+        if isinstance(settings.get("address"), str):
+            addresses.append(settings["address"])
+        nodes = settings.get("vnext")
+        if isinstance(nodes, list):
+            addresses.extend(node.get("address") for node in nodes if isinstance(node, dict))
+        for address in addresses:
+            if isinstance(address, str) and address.strip() and address not in found:
+                found.append(address)
+    return found
+
+
 @app.get("/api/v1/status", dependencies=[Depends(require_token)])
 async def status() -> dict[str, Any]:
     proxy = manager.settings.get("proxy", {})
-    return {"active": manager.state.get(), "pools": manager.pools.counts(),
+    return {"active": manager.state.get(), "runtime_ips": runtime_proxy_ips(),
+            "pools": manager.pools.counts(), "faults": fault_history.list_recent(),
             "xray": manager.xray.status(), "geo": manager.geo.status(),
             "access": {"api_port": 7580,
                        "http_port": int(proxy.get("http_port", 7578)),
