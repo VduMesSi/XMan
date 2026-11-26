@@ -158,7 +158,7 @@ class SaveAsBody(SaveBody):
 
 @router.get("/source", dependencies=[Depends(_auth)])
 async def load_source_defaults() -> dict[str, Any]:
-    """Read the four shared source JSON files, supporting both flat and common/ layouts."""
+    """Read the four shared source JSON files from the flat source directory."""
     values: dict[str, Any] = {}
     found: list[str] = []
     for section in ("log", "dns", "inbounds", "routing"):
@@ -169,8 +169,17 @@ async def load_source_defaults() -> dict[str, Any]:
             value = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise HTTPException(status_code=400, detail=f"{section}.json 读取失败：{exc}") from exc
-        expected_list = section == "inbounds"
-        if (expected_list and not isinstance(value, list)) or (not expected_list and not isinstance(value, dict)):
+        if section == "inbounds":
+            # Accept either a bare inbound array or the conventional Xray
+            # section wrapper: {"inbounds": [...]}.
+            if isinstance(value, dict) and set(value) == {"inbounds"} and isinstance(value["inbounds"], list):
+                value = value["inbounds"]
+            if not isinstance(value, list):
+                raise HTTPException(
+                    status_code=400,
+                    detail="inbounds.json 顶层应为数组，或仅包含 inbounds 数组的 JSON 对象",
+                )
+        elif not isinstance(value, dict):
             raise HTTPException(status_code=400, detail=f"{section}.json 顶层格式不正确")
         values[section] = value
         found.append(str(path.relative_to(_config_dir())))
