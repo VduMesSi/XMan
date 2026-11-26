@@ -193,29 +193,93 @@ async def save_source(section: str, payload: dict[str, Any]) -> dict[str, Any]:
             raise HTTPException(status_code=400, detail="inbounds 必须是 JSON 数组")
     elif not isinstance(value, dict):
         raise HTTPException(status_code=400, detail=f"{section} 必须是 JSON 对象")
-    path = _source_file(section)
-    if path is None:
+
+    source_path = _source_file(section)
+    if source_path is None:
         raise HTTPException(status_code=404, detail=f"{section}.json 不存在，无法保存")
-    output = value
+
+    root = _config_dir()
+    config_updates: list[tuple[Path, dict[str, Any]]] = []
+    for config_path in sorted(root.glob("config_*.json"), key=lambda p: p.name.lower()):
+        if not config_path.is_file():
+            continue
+        resolved = config_path.resolve()
+        if resolved.parent != root:
+            raise HTTPException(status_code=400, detail=f"配置文件路径不能指向 config 目录之外：{config_path.name}")
+        try:
+            config = json.loads(resolved.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=400, detail=f"配置文件 {resolved.name} 读取失败，未执行任何更新：{exc}") from exc
+        if not isinstance(config, dict):
+            raise HTTPException(status_code=400, detail=f"配置文件 {resolved.name} 根节点不是 JSON 对象，未执行任何更新")
+        config[section] = copy.deepcopy(value)
+        config_updates.append((resolved, config))
+
+    source_output = value
     if section == "inbounds":
         try:
-            current = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(current, dict) and set(current) == {"inbounds"}:
-                output = {"inbounds": value}
+            current_source = json.loads(source_path.read_text(encoding="utf-8"))
+            if isinstance(current_source, dict) and set(current_source) == {"inbounds"}:
+                source_output = {"inbounds": value}
         except (OSError, json.JSONDecodeError):
             pass
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=f".{section}-", suffix=".json", dir=path.parent)
+
+    backup_root = (root / "config-manager").resolve()
+    if backup_root.parent != root:
+        raise HTTPException(status_code=400, detail="invalid backup directory")
+    backup_dir = (backup_root / "backup").resolve()
+    if backup_dir.parent != backup_root:
+        raise HTTPException(status_code=400, detail="invalid backup directory")
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+
+    staged: list[tuple[Path, Path]] = []
+    backups: dict[Path, Path] = {}
+    replaced: list[Path] = []
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(output, handle, ensure_ascii=False, indent=2)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        targets = [(source_path, source_output)] + [(path, config) for path, config in config_updates]
+        for target, output in targets:
+            fd, tmp = tempfile.mkstemp(prefix=f".{target.stem}-", suffix=".json", dir=target.parent)
+            temp_path = Path(tmp)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(output, handle, ensure_ascii=False, indent=2)
+                handle.write("\\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            staged.append((target, temp_path))
+
+        for target, _ in staged:
+            backup_name = (
+                f"source-{section}.{stamp}.json" if target == source_path
+                else f"{target.stem}.{stamp}.json"
+            )
+            backup_path = backup_dir / backup_name
+            shutil.copy2(target, backup_path)
+            backups[target] = backup_path
+
+        for target, temp_path in staged:
+            os.replace(temp_path, target)
+            replaced.append(target)
+    except Exception as exc:
+        for target in reversed(replaced):
+            backup_path = backups.get(target)
+            if backup_path and backup_path.exists():
+                try:
+                    shutil.copy2(backup_path, target)
+                except OSError:
+                    pass
+        raise HTTPException(status_code=500, detail=f"公共 JSON 更新失败，已尝试回滚：{exc}") from exc
     finally:
-        Path(tmp).unlink(missing_ok=True)
-    return {"ok": True, "section": section}
+        for _, temp_path in staged:
+            temp_path.unlink(missing_ok=True)
+
+    return {
+        "ok": True,
+        "section": section,
+        "updated_configs": len(config_updates),
+        "files": [path.name for path, _ in config_updates],
+        "backup_dir": str(backup_dir.relative_to(root)),
+    }
 
 
 @router.get("/files", dependencies=[Depends(_auth)])
