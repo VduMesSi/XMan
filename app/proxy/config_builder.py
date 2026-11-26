@@ -57,22 +57,32 @@ def build_runtime_config(
             stream_settings = outbound.get("streamSettings")
             if not isinstance(stream_settings, dict):
                 raise ConfigError("domain rotation requires streamSettings")
-            if stream_settings.get("security") != "tls" or stream_settings.get("network") != "ws":
-                raise ConfigError("domain rotation requires a TLS WebSocket outbound")
+            if stream_settings.get("security") != "tls":
+                raise ConfigError("domain rotation requires TLS security")
             tls_settings = stream_settings.get("tlsSettings")
-            ws_settings = stream_settings.get("wsSettings")
-            if not isinstance(tls_settings, dict) or not isinstance(ws_settings, dict):
-                raise ConfigError("domain rotation requires tlsSettings and wsSettings")
-            if "serverName" not in tls_settings:
+            if not isinstance(tls_settings, dict) or "serverName" not in tls_settings:
                 raise ConfigError("domain rotation requires tlsSettings.serverName")
             tls_settings["serverName"] = domain
-            if "host" in ws_settings:
-                ws_settings["host"] = domain
+            network = stream_settings.get("network")
+            if network == "ws":
+                ws_settings = stream_settings.get("wsSettings")
+                if not isinstance(ws_settings, dict):
+                    raise ConfigError("domain rotation requires wsSettings")
+                if "host" in ws_settings:
+                    ws_settings["host"] = domain
+                else:
+                    headers = ws_settings.get("headers")
+                    if not isinstance(headers, dict) or "Host" not in headers:
+                        raise ConfigError("domain rotation requires wsSettings.host or wsSettings.headers.Host")
+                    headers["Host"] = domain
+            elif network in ("xhttp", "splithttp"):
+                xhttp_settings = stream_settings.get("xhttpSettings")
+                if not isinstance(xhttp_settings, dict):
+                    raise ConfigError("domain rotation requires xhttpSettings")
+                if "host" in xhttp_settings:
+                    xhttp_settings["host"] = domain
             else:
-                headers = ws_settings.get("headers")
-                if not isinstance(headers, dict) or "Host" not in headers:
-                    raise ConfigError("domain rotation requires wsSettings.host or wsSettings.headers.Host")
-                headers["Host"] = domain
+                raise ConfigError("domain rotation supports TLS WebSocket or XHTTP outbound")
         nodes = settings.get("vnext")
 
         if isinstance(nodes, list) and nodes:
