@@ -72,6 +72,8 @@ def _split(config: dict[str, Any]) -> dict[str, Any]:
         "proxy_template": copy.deepcopy(proxies[0]),
         "other_outbounds": [copy.deepcopy(item) for item in outbounds if not _is_proxy(item)],
         "proxy_count": len(proxies),
+        "other_root": {key: copy.deepcopy(value) for key, value in config.items()
+                       if key not in {"log", "dns", "inbounds", "routing", "outbounds"}},
     }
 
 
@@ -113,7 +115,7 @@ class SaveBody(BaseModel):
     inbounds: list[Any]
     routing: dict[str, Any]
     proxy_template: dict[str, Any]
-    other_outbounds: list[dict[str, Any]] = []
+    other_outbounds: list[dict[str, Any]] = []\n    other_root: dict[str, Any] = {}
 
 
 class SaveAsBody(SaveBody):
