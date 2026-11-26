@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/api/v1/config-editor", tags=["config-editor"])
 
@@ -122,8 +122,8 @@ class SaveBody(BaseModel):
     inbounds: list[Any]
     routing: dict[str, Any]
     proxy_template: dict[str, Any]
-    other_outbounds: list[dict[str, Any]] = []
-    other_root: dict[str, Any] = {}
+    other_outbounds: list[dict[str, Any]] = Field(default_factory=list)
+    other_root: dict[str, Any] = Field(default_factory=dict)
 
 
 class SaveAsBody(SaveBody):
