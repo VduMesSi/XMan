@@ -44,7 +44,7 @@ textarea{min-height:220px;resize:vertical;line-height:1.5}.small textarea{min-he
 <div><label>xhttpSettings.extra（JSON 对象）</label><textarea id="xh-extra" style="min-height:120px" spellcheck="false">{}</textarea></div>
 </div></section>
 <script>
-const $=id=>document.getElementById(id);let token=localStorage.getItem("xman-token")||"";let loadedKey="";
+const $=id=>document.getElementById(id);let token=localStorage.getItem("xman-token")||"";let loadedKey="";let otherRoot={};
 function auth(){return {"Authorization":"Bearer "+token,"Content-Type":"application/json"}}
 async function api(url,opts={}){if(!token)throw Error("请先在 Dashboard 设置 API Token");const r=await fetch(url,{...opts,headers:{...auth(),...(opts.headers||{})}});const t=await r.text();let d;try{d=JSON.parse(t)}catch{d=t}if(!r.ok)throw Error(typeof d==="string"?d:(d.detail||r.statusText));return d}
 function status(msg,kind=""){ $("status").textContent=msg;$("status").className="status "+kind }
@@ -66,7 +66,7 @@ function collect(){
   if(Object.keys(extra).length)x.extra=extra;else delete x.extra;
   stream.xhttpSettings=x;template.streamSettings=stream;
  }
- return {key:loadedKey,log:parse("log"),dns:parse("dns"),inbounds:parse("inbounds"),routing:parse("routing"),proxy_template:template,other_outbounds:parse("others")};
+ return {key:loadedKey,log:parse("log"),dns:parse("dns"),inbounds:parse("inbounds"),routing:parse("routing"),proxy_template:template,other_outbounds:parse("others"),other_root:otherRoot};
 }
 async function refreshFiles(){
  const d=await api("/api/v1/config-editor/files");const s=$("files");s.replaceChildren(new Option("选择配置文件",""));
