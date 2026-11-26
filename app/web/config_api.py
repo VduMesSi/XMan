@@ -99,11 +99,18 @@ def _build(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(original_tag, str) or not original_tag:
         raise HTTPException(status_code=400, detail="代理模板必须包含 tag")
     tag_base = original_tag.rsplit("-", 1)[0] if re.search(r"-[1-6]$", original_tag) else original_tag
-    nodes = []
+    nodes = [copy.deepcopy(template)]
+    used_tags = {original_tag}
     for index in range(1, 7):
+        candidate_tag = f"{tag_base}-{index}"
+        if candidate_tag in used_tags:
+            continue
         node = copy.deepcopy(template)
-        node["tag"] = f"{tag_base}-{index}"
+        node["tag"] = candidate_tag
         nodes.append(node)
+        used_tags.add(candidate_tag)
+        if len(nodes) == 6:
+            break
     tags = [x.get("tag") for x in others if isinstance(x.get("tag"), str)]
     generated_tags = [x["tag"] for x in nodes]
     if len(set(generated_tags + tags)) != len(generated_tags + tags):
