@@ -78,10 +78,13 @@ def _split(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _build(payload: dict[str, Any]) -> dict[str, Any]:
-    config: dict[str, Any] = {}
+    other_root = payload.get("other_root", {})
+    if not isinstance(other_root, dict):
+        raise HTTPException(status_code=400, detail="other_root 必须是 JSON 对象")
+    config: dict[str, Any] = copy.deepcopy(other_root)
     for field in ("log", "dns", "inbounds", "routing"):
         value = payload.get(field)
-        if field in ("inbounds",) and not isinstance(value, list):
+        if field == "inbounds" and not isinstance(value, list):
             raise HTTPException(status_code=400, detail=f"{field} 必须是 JSON 数组")
         if field != "inbounds" and not isinstance(value, dict):
             raise HTTPException(status_code=400, detail=f"{field} 必须是 JSON 对象")
@@ -98,7 +101,12 @@ def _build(payload: dict[str, Any]) -> dict[str, Any]:
     nodes = []
     for index in range(1, 7):
         node = copy.deepcopy(template)
-        node["tag"] = original_tag if index == 1 else f"{original_tag.rsplit('-', 1)[0]}-{index}" if re.search(r"-[1-6]$", original_tag) else f"{original_tag}-{index}"
+        if index == 1:
+            node["tag"] = original_tag
+        elif re.search(r"-[1-6]$", original_tag):
+            node["tag"] = f"{original_tag.rsplit('-', 1)[0]}-{index}"
+        else:
+            node["tag"] = f"{original_tag}-{index}"
         nodes.append(node)
     tags = [x.get("tag") for x in others if isinstance(x.get("tag"), str)]
     generated_tags = [x["tag"] for x in nodes]
@@ -107,7 +115,6 @@ def _build(payload: dict[str, Any]) -> dict[str, Any]:
     config["outbounds"] = nodes + copy.deepcopy(others)
     return config
 
-
 class SaveBody(BaseModel):
     key: str
     log: dict[str, Any]
@@ -115,7 +122,8 @@ class SaveBody(BaseModel):
     inbounds: list[Any]
     routing: dict[str, Any]
     proxy_template: dict[str, Any]
-    other_outbounds: list[dict[str, Any]] = []\n    other_root: dict[str, Any] = {}
+    other_outbounds: list[dict[str, Any]] = []
+    other_root: dict[str, Any] = {}
 
 
 class SaveAsBody(SaveBody):
