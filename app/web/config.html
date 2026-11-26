@@ -74,7 +74,7 @@ async function refreshFiles(){
 }
 async function load(){
  const key=$("files").value;if(!key)throw Error("请先选择配置文件");
- const d=await api("/api/v1/config-editor/files/"+encodeURIComponent(key));loadedKey=d.key;
+ const d=await api("/api/v1/config-editor/files/"+encodeURIComponent(key));loadedKey=d.key;otherRoot=d.other_root||{};$("files").value=loadedKey;
  put("log",d.log);put("dns",d.dns);put("inbounds",d.inbounds);put("routing",d.routing);put("template",d.proxy_template);put("others",d.other_outbounds);setXhttp(d.proxy_template);
  status("已载入 "+key+"；识别到 "+d.proxy_count+" 个代理 outbound，编辑器仅载入第一组模板。","ok");
 }
