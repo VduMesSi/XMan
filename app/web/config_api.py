@@ -47,7 +47,10 @@ def _path(key: str) -> Path:
         if len(matches) > 1:
             raise HTTPException(status_code=409, detail="存在大小写不一致的同名配置文件")
         if matches:
-            return matches[0].resolve()
+            resolved = matches[0].resolve()
+            if resolved.parent != root:
+                raise HTTPException(status_code=400, detail="配置文件路径不能指向 config 目录之外")
+            return resolved
     target = (root / f"config_{normalized}.json").resolve()
     if target.parent != root:
         raise HTTPException(status_code=400, detail="invalid config path")
