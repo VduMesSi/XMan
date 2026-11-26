@@ -114,6 +114,15 @@ function collect(){
  }
  return {key:loadedKey,log:parse("log"),dns:parse("dns"),inbounds:parse("inbounds"),routing:parse("routing"),proxy_template:template,other_outbounds:parse("others"),other_root:otherRoot};
 }
+async function loadSourceDefaults(){
+ const d=await api("/api/v1/config-editor/source");
+ const source=d.source||{};
+ for(const field of ["log","dns","inbounds","routing"]){
+  if(Object.prototype.hasOwnProperty.call(source,field))put(field,source[field]);
+ }
+ if(d.files?.length)status("已读取公共 Source 文件："+d.files.join("、"),"ok");
+ else status("Source 目录中未找到 log.json、dns.json、inbounds.json、routing.json","error");
+}
 async function refreshFiles(){
  const d=await api("/api/v1/config-editor/files");const s=$("files");s.replaceChildren(new Option("选择配置文件",""));
  d.files.forEach(f=>s.add(new Option(f.filename,f.key)));if(loadedKey)s.value=loadedKey;
@@ -146,5 +155,5 @@ $("save").onclick=()=>save().catch(e=>status(e.message,"error"));
 $("saveas").onclick=()=>saveAs().catch(e=>status(e.message,"error"));
 
 $("template").addEventListener("change",()=>{try{const t=parse("template");setOutboundFields(t);setXhttp(t)}catch{}});
-refreshFiles().catch(e=>status(e.message,"error"));
+(async()=>{try{await loadSourceDefaults();await refreshFiles();}catch(e){status(e.message,"error");}})();
 </script></body></html>
