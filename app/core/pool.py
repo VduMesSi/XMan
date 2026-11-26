@@ -4,6 +4,7 @@ import ipaddress
 import json
 import os
 import random
+import sqlite3
 import tempfile
 import threading
 import time
@@ -131,4 +132,39 @@ class PoolRepository:
                 "burned": len(state["burned"]),
                 "available": len(self.list_candidates(family)),
             }
+        return result
+
+    def permanent_counts(self) -> dict[str, dict[str, int | bool]]:
+        """Read permanent-IP quality counts from the shared SQLite databases.
+
+        The databases are owned by IP Pool Manager. Xray Manager opens them
+        read-only and never creates, migrates, or modifies their schema.
+        """
+        result: dict[str, dict[str, int | bool]] = {}
+        quality_dir = self.data_dir / "quality"
+        for family in FAMILIES:
+            path = quality_dir / f"{family}.sqlite3"
+            counts = {"available": False, "total": 0, "active": 0, "historical": 0}
+            if not path.is_file():
+                result[family] = counts
+                continue
+            try:
+                uri = path.resolve().as_uri() + "?mode=ro"
+                with sqlite3.connect(uri, uri=True, timeout=2) as connection:
+                    rows = connection.execute(
+                        "SELECT status, COUNT(*) FROM permanent_ips GROUP BY status"
+                    ).fetchall()
+                counts["total"] = sum(int(row[1]) for row in rows)
+                for status, amount in rows:
+                    if status in ("active", "historical"):
+                        counts[status] = int(amount)
+                counts["available"] = True
+            except (OSError, sqlite3.Error) as exc:
+                # Keep the dashboard available if a quality DB is absent or
+                # temporarily unavailable; do not report an invalid zero.
+                import logging
+                logging.getLogger("xray-manager").warning(
+                    "Could not read permanent IP database %s: %s", path, exc
+                )
+            result[family] = counts
         return result
