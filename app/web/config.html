@@ -88,7 +88,6 @@ async function saveAs(){
  const key=prompt("输入新配置名称（以 cf 或 g 开头，例如 cf1-v / g1-v）");if(!key)return;
  const body=collect();body.key=key.trim().replace(/^config_/i,"").replace(/\.json$/i,"");
  let overwrite=false;
- try{await api("/api/v1/config-editor/files/"+encodeURIComponent(body.key));}catch(e){if(!String(e.message).includes("404"))throw e;}
  const exists=[...$("files").options].some(o=>o.value===body.key.toLowerCase());
  if(exists&&!confirm("目标配置已存在，确认覆盖？"))return;
  body.overwrite=exists;
