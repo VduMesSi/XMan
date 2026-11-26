@@ -283,7 +283,12 @@ class Manager:
         return min(max(random.lognormvariate(math.log(2.5 * 3600), 0.5),
                        3600), 6 * 3600)
 
+    def refresh_configs(self) -> None:
+        """Re-scan config_*.json so files saved by the Config editor appear immediately."""
+        self.configs = discover_config_files(self.config_dir)
+
     def list_configs(self) -> dict[str, Any]:
+        self.refresh_configs()
         selected = self.state.get_selected_config()
         if selected not in self.configs:
             selected = next(iter(self.configs), None)
@@ -302,6 +307,7 @@ class Manager:
         }
 
     def activate_config(self, config_key: str) -> dict[str, Any]:
+        self.refresh_configs()
         if config_key not in self.configs:
             raise ValueError(f"unknown config: {config_key}")
         family = self.configs[config_key][0]
@@ -461,6 +467,7 @@ async def rotation_scheduler() -> None:
     next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
     while True:
         await asyncio.sleep(20)
+        manager.refresh_configs()
         now = time.monotonic()
         selected_for_domain = manager.state.get_selected_config()
         if selected_for_domain not in manager.configs:
