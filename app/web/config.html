@@ -4,7 +4,7 @@
 <style>
 :root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0b1220;color:#e5e7eb}
 *{box-sizing:border-box}body{margin:0 auto;padding:24px 18px;max-width:1180px}
-header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}.page-tabs{display:flex;gap:6px}.page-tab{display:inline-block;padding:8px 14px;border-radius:8px;background:#1e293b;color:#cbd5e1;text-decoration:none;font-size:13px;font-weight:650}.page-tab.active{background:#2563eb;color:#fff}
 h1{font-size:24px;margin:0}nav{display:flex;gap:8px}a,button{border:0;border-radius:8px;padding:9px 14px;background:#2563eb;color:white;text-decoration:none;font-weight:600;cursor:pointer}
 a.secondary,button.secondary{background:#334155}button:disabled{opacity:.55;cursor:wait}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
@@ -17,7 +17,7 @@ textarea{min-height:220px;resize:vertical;line-height:1.5}.small textarea{min-he
 .status{white-space:pre-wrap;color:#94a3b8;font-size:13px;margin:12px 0}.status.error{color:#fca5a5}.status.ok{color:#6ee7b7}
 @media(max-width:760px){.grid,.xhttp{grid-template-columns:1fr}body{padding:16px 12px}}
 </style></head><body>
-<header><h1>Xray Manager · Config</h1><nav><a class="secondary" href="/">Dashboard</a><a href="/config">Config</a></nav></header>
+<header><h1>Xray Manager</h1><nav class="page-tabs"><a class="page-tab" href="/">Dashboard</a><a class="page-tab active" href="/config">Config Manager</a></nav></header>
 <p class="hint">编辑完整 Xray 配置。Load 只读取第一个代理 outbound 作为模板；保存时按模板重建六组节点。</p>
 <div class="actions">
 <select id="files" style="max-width:260px"><option value="">选择配置文件</option></select>
