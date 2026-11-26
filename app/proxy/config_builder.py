@@ -57,22 +57,31 @@ def build_runtime_config(
             stream_settings = outbound.get("streamSettings")
             if not isinstance(stream_settings, dict):
                 raise ConfigError("domain rotation requires streamSettings")
-            if stream_settings.get("security") != "tls" or stream_settings.get("network") != "ws":
-                raise ConfigError("domain rotation requires a TLS WebSocket outbound")
+            if stream_settings.get("security") != "tls":
+                raise ConfigError("domain rotation requires TLS security")
             tls_settings = stream_settings.get("tlsSettings")
-            ws_settings = stream_settings.get("wsSettings")
-            if not isinstance(tls_settings, dict) or not isinstance(ws_settings, dict):
-                raise ConfigError("domain rotation requires tlsSettings and wsSettings")
-            if "serverName" not in tls_settings:
+            if not isinstance(tls_settings, dict) or "serverName" not in tls_settings:
                 raise ConfigError("domain rotation requires tlsSettings.serverName")
             tls_settings["serverName"] = domain
-            if "host" in ws_settings:
-                ws_settings["host"] = domain
+            network = stream_settings.get("network")
+            if network == "ws":
+                ws_settings = stream_settings.get("wsSettings")
+                if not isinstance(ws_settings, dict):
+                    raise ConfigError("domain rotation requires wsSettings")
+                if "host" in ws_settings:
+                    ws_settings["host"] = domain
+                else:
+                    headers = ws_settings.get("headers")
+                    if not isinstance(headers, dict) or "Host" not in headers:
+                        raise ConfigError("domain rotation requires wsSettings.host or wsSettings.headers.Host")
+                    headers["Host"] = domain
+            elif network in ("xhttp", "splithttp"):
+                xhttp_settings = stream_settings.get("xhttpSettings")
+                if not isinstance(xhttp_settings, dict):
+                    raise ConfigError("domain rotation requires xhttpSettings")
+                xhttp_settings["host"] = domain
             else:
-                headers = ws_settings.get("headers")
-                if not isinstance(headers, dict) or "Host" not in headers:
-                    raise ConfigError("domain rotation requires wsSettings.host or wsSettings.headers.Host")
-                headers["Host"] = domain
+                raise ConfigError("domain rotation supports TLS WebSocket or XHTTP outbound")
         nodes = settings.get("vnext")
 
         if isinstance(nodes, list) and nodes:
@@ -108,8 +117,19 @@ def build_runtime_config(
             raise ConfigError("invalid VLESS outbound: settings.port must be between 1 and 65535")
         settings["address"] = exit_ip
 
-    # Do not carry over workstation-local listeners from the source template.
-    inbounds = []
+    # Preserve user-defined inbounds, replacing only XMan-managed listeners.
+    existing_inbounds = config.get("inbounds", [])
+    if not isinstance(existing_inbounds, list):
+        raise ConfigError("inbounds must be an array")
+    managed_tags = {"xman-http", "xman-socks"}
+    inbounds = [copy.deepcopy(item) for item in existing_inbounds
+                if not (isinstance(item, dict) and item.get("tag") in managed_tags)]
+    reserved_ports = {http_port, socks_port}
+    for inbound in inbounds:
+        if isinstance(inbound, dict) and inbound.get("port") in reserved_ports:
+            raise ConfigError(
+                f"custom inbound {inbound.get('tag', '(untagged)')} conflicts with XMan HTTP/SOCKS port"
+            )
     sniffing = {"enabled": True, "destOverride": ["http", "tls"], "routeOnly": True}
     inbounds.extend([
         {
@@ -127,22 +147,10 @@ def build_runtime_config(
         },
     ])
     config["inbounds"] = inbounds
-    log_config = config.get("log")
-    if not isinstance(log_config, dict):
-        log_config = {}
-    log_config["loglevel"] = "warning"
-    config["log"] = log_config
 
+    # Keep the editor's log and routing sections intact; only ensure direct exists.
     outbounds = config.get("outbounds", [])
     tags = {item.get("tag") for item in outbounds if isinstance(item, dict)}
     if "direct" not in tags:
         config.setdefault("outbounds", []).append({"tag": "direct", "protocol": "freedom", "settings": {}})
-    config["routing"] = {
-        "domainStrategy": "IPIfNonMatch",
-        "rules": [
-            {"type": "field", "domain": ["geosite:cn"], "outboundTag": "direct"},
-            {"type": "field", "ip": ["geoip:private", "geoip:cn"], "outboundTag": "direct"},
-            {"type": "field", "network": "tcp,udp", "outboundTag": proxy_tag},
-        ],
-    }
     return config

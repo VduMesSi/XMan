@@ -1,0 +1,203 @@
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import secrets
+import shutil
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
+
+router = APIRouter(prefix="/api/v1/config-editor", tags=["config-editor"])
+
+
+def _config_dir() -> Path:
+    return Path(os.getenv("XMAN_CONFIG_DIR", "/opt/xray-manager/config")).resolve()
+
+
+def _auth(authorization: str | None = Header(default=None)) -> None:
+    expected = os.getenv("XMAN_API_TOKEN", "").strip()
+    supplied = authorization or ""
+    if not expected:
+        raise HTTPException(status_code=503, detail="XMAN_API_TOKEN is not configured")
+    if not supplied.startswith("Bearer ") or not secrets.compare_digest(supplied[7:], expected):
+        raise HTTPException(status_code=401, detail="invalid bearer token")
+
+
+def _key(value: str) -> str:
+    key = value.strip().lower()
+    if not re.fullmatch(r"(?:cf|g)[a-z0-9_-]*[a-z0-9]", key) and not re.fullmatch(r"(?:cf|g)", key):
+        raise HTTPException(status_code=400, detail="配置名称必须以 cf 或 g 开头，且仅包含字母、数字、_、-")
+    return key
+
+
+def _path(key: str) -> Path:
+    root = _config_dir()
+    target = (root / f"config_{_key(key)}.json").resolve()
+    if target.parent != root:
+        raise HTTPException(status_code=400, detail="invalid config path")
+    return target
+
+
+def _is_proxy(item: Any) -> bool:
+    if not isinstance(item, dict):
+        return False
+    protocol = item.get("protocol")
+    settings = item.get("settings")
+    if not isinstance(settings, dict):
+        return False
+    return (protocol == "vless" and isinstance(settings.get("address"), str)) or (
+        isinstance(settings.get("vnext"), list) and bool(settings["vnext"])
+    )
+
+
+def _split(config: dict[str, Any]) -> dict[str, Any]:
+    outbounds = config.get("outbounds")
+    if not isinstance(outbounds, list):
+        raise HTTPException(status_code=400, detail="outbounds 必须是数组")
+    proxies = [item for item in outbounds if _is_proxy(item)]
+    if not proxies:
+        raise HTTPException(status_code=400, detail="未找到支持的 VLESS/VMess 代理 outbound")
+    return {
+        "log": config.get("log", {}),
+        "dns": config.get("dns", {}),
+        "inbounds": config.get("inbounds", []),
+        "routing": config.get("routing", {}),
+        "proxy_template": copy.deepcopy(proxies[0]),
+        "other_outbounds": [copy.deepcopy(item) for item in outbounds if not _is_proxy(item)],
+        "proxy_count": len(proxies),
+        "other_root": {key: copy.deepcopy(value) for key, value in config.items()
+                       if key not in {"log", "dns", "inbounds", "routing", "outbounds"}},
+    }
+
+
+def _build(payload: dict[str, Any]) -> dict[str, Any]:
+    other_root = payload.get("other_root", {})
+    if not isinstance(other_root, dict):
+        raise HTTPException(status_code=400, detail="other_root 必须是 JSON 对象")
+    config: dict[str, Any] = copy.deepcopy(other_root)
+    for field in ("log", "dns", "inbounds", "routing"):
+        value = payload.get(field)
+        if field == "inbounds" and not isinstance(value, list):
+            raise HTTPException(status_code=400, detail=f"{field} 必须是 JSON 数组")
+        if field != "inbounds" and not isinstance(value, dict):
+            raise HTTPException(status_code=400, detail=f"{field} 必须是 JSON 对象")
+        config[field] = copy.deepcopy(value)
+    template = payload.get("proxy_template")
+    if not _is_proxy(template):
+        raise HTTPException(status_code=400, detail="代理模板不是受支持的 VLESS/VMess outbound")
+    others = payload.get("other_outbounds", [])
+    if not isinstance(others, list) or any(not isinstance(x, dict) for x in others):
+        raise HTTPException(status_code=400, detail="other_outbounds 必须是对象数组")
+    original_tag = template.get("tag")
+    if not isinstance(original_tag, str) or not original_tag:
+        raise HTTPException(status_code=400, detail="代理模板必须包含 tag")
+    tag_base = original_tag.rsplit("-", 1)[0] if re.search(r"-[1-6]$", original_tag) else original_tag
+    nodes = [copy.deepcopy(template)]
+    used_tags = {original_tag}
+    for index in range(1, 7):
+        candidate_tag = f"{tag_base}-{index}"
+        if candidate_tag in used_tags:
+            continue
+        node = copy.deepcopy(template)
+        node["tag"] = candidate_tag
+        nodes.append(node)
+        used_tags.add(candidate_tag)
+        if len(nodes) == 6:
+            break
+    tags = [x.get("tag") for x in others if isinstance(x.get("tag"), str)]
+    generated_tags = [x["tag"] for x in nodes]
+    if len(set(generated_tags + tags)) != len(generated_tags + tags):
+        raise HTTPException(status_code=400, detail="生成的六组代理 tag 与其他 outbound tag 冲突")
+    config["outbounds"] = nodes + copy.deepcopy(others)
+    return config
+
+class SaveBody(BaseModel):
+    key: str
+    log: dict[str, Any]
+    dns: dict[str, Any]
+    inbounds: list[Any]
+    routing: dict[str, Any]
+    proxy_template: dict[str, Any]
+    other_outbounds: list[dict[str, Any]] = Field(default_factory=list)
+    other_root: dict[str, Any] = Field(default_factory=dict)
+
+
+class SaveAsBody(SaveBody):
+    overwrite: bool = False
+
+
+@router.get("/files", dependencies=[Depends(_auth)])
+async def list_files() -> dict[str, Any]:
+    root = _config_dir()
+    files = []
+    if root.is_dir():
+        for path in sorted(root.glob("config_*.json"), key=lambda p: p.name.lower()):
+            if path.is_file():
+                key = path.stem[7:].lower()
+                if re.fullmatch(r"(?:cf|g)[a-z0-9_-]*[a-z0-9]|(?:cf|g)", key):
+                    files.append({"key": key, "filename": path.name})
+    return {"files": files}
+
+
+@router.get("/files/{key}", dependencies=[Depends(_auth)])
+async def load_file(key: str) -> dict[str, Any]:
+    path = _path(key)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="配置文件不存在")
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail=f"配置读取失败：{exc}") from exc
+    if not isinstance(config, dict):
+        raise HTTPException(status_code=400, detail="配置根节点必须是 JSON 对象")
+    return {"key": _key(key), **_split(config)}
+
+
+def _save(body: SaveBody, allow_overwrite: bool) -> dict[str, Any]:
+    key = _key(body.key)
+    target = _path(key)
+    root = _config_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    if target.exists() and not allow_overwrite:
+        raise HTTPException(status_code=409, detail="目标配置已存在；确认覆盖后重试")
+    config = _build(body.model_dump())
+    backup_root = (root / "config-manager").resolve()
+    if backup_root.parent != root:
+        raise HTTPException(status_code=400, detail="invalid backup directory")
+    backup_dir = (backup_root / "backup").resolve()
+    if backup_dir.parent != backup_root:
+        raise HTTPException(status_code=400, detail="invalid backup directory")
+    if target.exists():
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        shutil.copy2(target, backup_dir / f"{target.stem}.{stamp}.json")
+    fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".json", dir=root)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(config, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, target)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    return {"ok": True, "key": key, "filename": target.name, "proxy_count": 6}
+
+
+@router.put("/files/{key}", dependencies=[Depends(_auth)])
+async def save_file(key: str, body: SaveBody) -> dict[str, Any]:
+    if _key(key) != _key(body.key):
+        raise HTTPException(status_code=400, detail="URL 配置名与请求配置名不一致")
+    return _save(body, allow_overwrite=True)
+
+
+@router.post("/files", dependencies=[Depends(_auth)])
+async def save_as(body: SaveAsBody) -> dict[str, Any]:
+    return _save(body, allow_overwrite=body.overwrite)

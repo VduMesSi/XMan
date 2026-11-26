@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Xray Manager · Config</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0b1220;color:#e5e7eb}
+*{box-sizing:border-box}body{margin:0 auto;padding:24px 18px;max-width:1180px}
+header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+h1{font-size:24px;margin:0}nav{display:flex;gap:8px}a,button{border:0;border-radius:8px;padding:9px 14px;background:#2563eb;color:white;text-decoration:none;font-weight:600;cursor:pointer}
+a.secondary,button.secondary{background:#334155}button:disabled{opacity:.55;cursor:wait}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+.card{background:#172235;border:1px solid #29384e;border-radius:12px;padding:16px;margin:14px 0}
+h2{font-size:16px;margin:0 0 12px}.hint{font-size:12px;color:#94a3b8}
+label{display:block;font-size:13px;color:#cbd5e1;margin:10px 0 6px}
+select,input,textarea{width:100%;background:#0b1220;color:#e5e7eb;border:1px solid #475569;border-radius:8px;padding:10px;font:13px ui-monospace,monospace}
+textarea{min-height:220px;resize:vertical;line-height:1.5}.small textarea{min-height:110px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.xhttp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.status{white-space:pre-wrap;color:#94a3b8;font-size:13px;margin:12px 0}.status.error{color:#fca5a5}.status.ok{color:#6ee7b7}
+@media(max-width:760px){.grid,.xhttp{grid-template-columns:1fr}body{padding:16px 12px}}
+</style></head><body>
+<header><h1>Xray Manager · Config</h1><nav><a class="secondary" href="/">Dashboard</a><a href="/config">Config</a></nav></header>
+<p class="hint">编辑完整 Xray 配置。Load 只读取第一个代理 outbound 作为模板；保存时按模板重建六组节点。</p>
+<div class="actions">
+<select id="files" style="max-width:260px"><option value="">选择配置文件</option></select>
+<button id="load" class="secondary">Load</button><button id="save">Save</button><button id="saveas" class="secondary">Save As</button>
+</div><div id="status" class="status"></div>
+<div class="grid">
+<section class="card"><h2>Log</h2><textarea id="log" spellcheck="false"></textarea></section>
+<section class="card"><h2>DNS</h2><textarea id="dns" spellcheck="false"></textarea></section>
+<section class="card"><h2>Inbounds</h2><textarea id="inbounds" spellcheck="false"></textarea></section>
+<section class="card"><h2>Routing</h2><textarea id="routing" spellcheck="false"></textarea></section>
+</div>
+<section class="card"><h2>Outbounds · 单节点模板</h2>
+<p class="hint">只编辑第一组代理节点。其他非代理 outbound（如 direct / block）单独保留。保存时自动复制成六组。</p>
+<div class="grid">
+<div><label>代理 outbound 模板（完整 JSON）</label><textarea id="template" spellcheck="false"></textarea></div>
+<div><label>非代理 outbounds（JSON 数组）</label><textarea id="others" spellcheck="false"></textarea></div>
+</div>
+<h2 style="margin-top:18px">代理节点基础字段</h2>
+<div class="xhttp">
+<div><label>tag</label><input id="ob-tag"></div><div><label>protocol</label><input id="ob-protocol"></div>
+<div><label>address</label><input id="ob-address"></div><div><label>port</label><input id="ob-port" type="number"></div>
+<div><label>UUID / id</label><input id="ob-id"></div><div><label>encryption</label><input id="ob-encryption"></div>
+<div><label>flow</label><input id="ob-flow"></div><div><label>network</label><input id="ob-network"></div>
+<div><label>security</label><input id="ob-security"></div><div><label>TLS / Reality serverName</label><input id="ob-sni"></div>
+</div>
+<h2 style="margin-top:18px">XHTTP 可视化设置</h2>
+<p class="hint">下方字段映射到 streamSettings.xhttpSettings；完整 extra 对象可继续扩展。未启用 XHTTP 时可留空。</p>
+<div class="xhttp">
+<div><label>path</label><input id="xh-path" placeholder="/path"></div>
+<div><label>host</label><input id="xh-host" placeholder="domain.example"></div>
+<div><label>mode</label><input id="xh-mode" placeholder="packet-up"></div>
+<div><label>xhttpSettings.extra（JSON 对象）</label><textarea id="xh-extra" style="min-height:120px" spellcheck="false">{}</textarea></div>
+</div></section>
+<script>
+const $=id=>document.getElementById(id);let token=localStorage.getItem("xman-token")||"";let loadedKey="";let otherRoot={};
+function auth(){return {"Authorization":"Bearer "+token,"Content-Type":"application/json"}}
+async function api(url,opts={}){if(!token)throw Error("请先在 Dashboard 设置 API Token");const r=await fetch(url,{...opts,headers:{...auth(),...(opts.headers||{})}});const t=await r.text();let d;try{d=JSON.parse(t)}catch{d=t}if(!r.ok)throw Error(typeof d==="string"?d:(d.detail||r.statusText));return d}
+function status(msg,kind=""){ $("status").textContent=msg;$("status").className="status "+kind }
+function parse(id){try{return JSON.parse($(id).value)}catch(e){throw Error(id+" JSON 格式错误："+e.message)}}
+function put(id,value){$(id).value=JSON.stringify(value??(id==="inbounds"||id==="others"?[]:{}),null,2)}
+function setOutboundFields(template){
+ const settings=template.settings||{},legacy=Array.isArray(settings.vnext)&&settings.vnext.length>0;
+ const node=legacy?settings.vnext[0]:settings,user=legacy?(node.users||[])[0]||{}:{};
+ const stream=template.streamSettings||{},tls=stream.tlsSettings||{},reality=stream.realitySettings||{};
+ $("ob-tag").value=template.tag||"";$("ob-protocol").value=template.protocol||"";
+ $("ob-address").value=node.address||"";$("ob-port").value=node.port??"";
+ $("ob-id").value=user.id||node.id||"";$("ob-encryption").value=user.encryption||node.encryption||"";
+ $("ob-flow").value=user.flow||node.flow||"";$("ob-network").value=stream.network||"";
+ $("ob-security").value=stream.security||"";$("ob-sni").value=tls.serverName||reality.serverName||"";
+}
+function syncOutboundFields(template){
+ template.tag=$("ob-tag").value.trim();template.protocol=$("ob-protocol").value.trim();
+ if(!template.tag||!template.protocol)throw Error("代理节点 tag 和 protocol 不能为空");
+ const settings=template.settings||(template.settings={});
+ const legacy=Array.isArray(settings.vnext)&&settings.vnext.length>0;
+ const node=legacy?settings.vnext[0]:settings;
+ const user=legacy?((node.users||(node.users=[]))[0]||(node.users[0]={})):node;
+ const address=$("ob-address").value.trim(),port=$("ob-port").value.trim();
+ if(address)node.address=address;else delete node.address;
+ if(port){const n=Number(port);if(!Number.isInteger(n)||n<1||n>65535)throw Error("代理端口必须为 1–65535 的整数");node.port=n;}else delete node.port;
+ for(const [field,id] of [["id","ob-id"],["encryption","ob-encryption"],["flow","ob-flow"]]){
+  const value=$(id).value.trim();if(value)user[field]=value;else delete user[field];
+ }
+ const stream=template.streamSettings||(template.streamSettings={});
+ for(const [field,id] of [["network","ob-network"],["security","ob-security"]]){
+  const value=$(id).value.trim();if(value)stream[field]=value;else delete stream[field];
+ }
+ const sni=$("ob-sni").value.trim();
+ if(stream.security==="reality"||stream.realitySettings){
+  if(sni){stream.realitySettings=stream.realitySettings||{};stream.realitySettings.serverName=sni;}
+  else if(stream.realitySettings)delete stream.realitySettings.serverName;
+ }else if(stream.security==="tls"||stream.tlsSettings){
+  if(sni){stream.tlsSettings=stream.tlsSettings||{};stream.tlsSettings.serverName=sni;}
+  else if(stream.tlsSettings)delete stream.tlsSettings.serverName;
+ }
+}
+function setXhttp(template){
+ const stream=template.streamSettings||{},x=stream.xhttpSettings||{};
+ $("xh-path").value=x.path||"";$("xh-host").value=x.host||"";$("xh-mode").value=x.mode||"";
+ put("xh-extra",x.extra||{});
+}
+function collect(){
+ const template=parse("template");syncOutboundFields(template);const stream=template.streamSettings||{};
+ const path=$("xh-path").value,host=$("xh-host").value,mode=$("xh-mode").value,extra=parse("xh-extra");
+ if(!extra||typeof extra!=="object"||Array.isArray(extra))throw Error("xhttpSettings.extra 必须是 JSON 对象");
+ if(Object.prototype.hasOwnProperty.call(stream,"xhttpSettings")||path||host||mode||Object.keys(extra).length){
+  const x={...(stream.xhttpSettings||{})};
+  if(path)x.path=path;else delete x.path;
+  if(host)x.host=host;else delete x.host;
+  if(mode)x.mode=mode;else delete x.mode;
+  if(Object.keys(extra).length)x.extra=extra;else delete x.extra;
+  if(Object.keys(x).length)stream.xhttpSettings=x;else delete stream.xhttpSettings;
+  template.streamSettings=stream;
+ }
+ return {key:loadedKey,log:parse("log"),dns:parse("dns"),inbounds:parse("inbounds"),routing:parse("routing"),proxy_template:template,other_outbounds:parse("others"),other_root:otherRoot};
+}
+async function refreshFiles(){
+ const d=await api("/api/v1/config-editor/files");const s=$("files");s.replaceChildren(new Option("选择配置文件",""));
+ d.files.forEach(f=>s.add(new Option(f.filename,f.key)));if(loadedKey)s.value=loadedKey;
+}
+async function load(){
+ const key=$("files").value;if(!key)throw Error("请先选择配置文件");
+ const d=await api("/api/v1/config-editor/files/"+encodeURIComponent(key));loadedKey=d.key;otherRoot=d.other_root||{};$("files").value=loadedKey;
+ put("log",d.log);put("dns",d.dns);put("inbounds",d.inbounds);put("routing",d.routing);put("template",d.proxy_template);put("others",d.other_outbounds);setOutboundFields(d.proxy_template);setXhttp(d.proxy_template);
+ status("已载入 "+key+"；识别到 "+d.proxy_count+" 个代理 outbound，编辑器仅载入第一组模板。","ok");
+}
+async function save(){
+ if(!loadedKey)throw Error("请先 Load 配置；新配置请使用 Save As");
+ const body=collect();body.key=loadedKey;
+ const d=await api("/api/v1/config-editor/files/"+encodeURIComponent(loadedKey),{method:"PUT",body:JSON.stringify(body)});
+ status("保存成功："+d.filename+"；代理节点："+d.proxy_count+" 组。","ok");await refreshFiles();
+}
+async function saveAs(){
+ const key=prompt("输入新配置名称（以 cf 或 g 开头，例如 cf1-v / g1-v）");if(!key)return;
+ const body=collect();body.key=key.trim().replace(/^config_/i,"").replace(/\.json$/i,"");
+ let overwrite=false;
+ const exists=[...$("files").options].some(o=>o.value===body.key.toLowerCase());
+ if(exists&&!confirm("目标配置已存在，确认覆盖？"))return;
+ body.overwrite=exists;
+ const d=await api("/api/v1/config-editor/files",{method:"POST",body:JSON.stringify(body)});
+ loadedKey=d.key;await refreshFiles();$("files").value=loadedKey;
+ status("另存成功："+d.filename+"；Dashboard 可发现此配置。","ok");
+}
+$("load").onclick=()=>load().catch(e=>status(e.message,"error"));
+$("save").onclick=()=>save().catch(e=>status(e.message,"error"));
+$("saveas").onclick=()=>saveAs().catch(e=>status(e.message,"error"));
+
+$("template").addEventListener("change",()=>{try{const t=parse("template");setOutboundFields(t);setXhttp(t)}catch{}});
+refreshFiles().catch(e=>status(e.message,"error"));
+</script></body></html>

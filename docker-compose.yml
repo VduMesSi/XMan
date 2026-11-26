@@ -43,7 +43,7 @@ services:
       GEO_DIR: /opt/xray-manager/geo
     volumes:
       - ${IP_POOL_HOME:?set IP_POOL_HOME in .env.unified}/data:/data:ro
-      - ./config:/opt/xray-manager/config:ro
+      - ./config:/opt/xray-manager/config
       - ./data:/opt/xray-manager/data
       - ./geo:/opt/xray-manager/geo
       - ./bin/xray:/usr/local/bin/xray:ro
