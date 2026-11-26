@@ -519,8 +519,14 @@ async def lifespan(_: FastAPI):
     manager.xray.stop()
 
 
+from .web.config_api import router as config_editor_router
+
+
 app = FastAPI(title="Xray Manager", version="0.2.0",
               description="NAS-hosted Xray runtime and IPv6 pool manager.", lifespan=lifespan)
+
+
+app.include_router(config_editor_router)
 
 
 @app.get("/", include_in_schema=False)
