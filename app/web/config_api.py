@@ -158,32 +158,64 @@ class SaveAsBody(SaveBody):
 
 @router.get("/source", dependencies=[Depends(_auth)])
 async def load_source_defaults() -> dict[str, Any]:
-    """Read the four shared source JSON files from the flat source directory."""
+    """Read shared source JSON files independently so one bad file does not block the others."""
     values: dict[str, Any] = {}
     found: list[str] = []
+    errors: dict[str, str] = {}
     for section in ("log", "dns", "inbounds", "routing"):
         path = _source_file(section)
         if path is None:
+            errors[section] = f"{section}.json 不存在（应放在 config/config-manager/source/）"
             continue
         try:
             value = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise HTTPException(status_code=400, detail=f"{section}.json 读取失败：{exc}") from exc
-        if section == "inbounds":
-            # Accept either a bare inbound array or the conventional Xray
-            # section wrapper: {"inbounds": [...]}.
-            if isinstance(value, dict) and set(value) == {"inbounds"} and isinstance(value["inbounds"], list):
-                value = value["inbounds"]
-            if not isinstance(value, list):
-                raise HTTPException(
-                    status_code=400,
-                    detail="inbounds.json 顶层应为数组，或仅包含 inbounds 数组的 JSON 对象",
-                )
-        elif not isinstance(value, dict):
-            raise HTTPException(status_code=400, detail=f"{section}.json 顶层格式不正确")
-        values[section] = value
-        found.append(str(path.relative_to(_config_dir())))
-    return {"source": values, "files": found}
+            if section == "inbounds":
+                if isinstance(value, dict) and set(value) == {"inbounds"} and isinstance(value["inbounds"], list):
+                    value = value["inbounds"]
+                if not isinstance(value, list):
+                    raise ValueError("顶层应为数组，或仅包含 inbounds 数组的 JSON 对象")
+            elif not isinstance(value, dict):
+                raise ValueError("顶层必须是 JSON 对象")
+            values[section] = value
+            found.append(str(path.relative_to(_config_dir())))
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            errors[section] = f"{section}.json 读取错误：{exc}"
+    return {"source": values, "files": found, "errors": errors}
+
+
+@router.put("/source/{section}", dependencies=[Depends(_auth)])
+async def save_source(section: str, payload: dict[str, Any]) -> dict[str, Any]:
+    if section not in {"log", "dns", "inbounds", "routing"}:
+        raise HTTPException(status_code=400, detail="不支持的 source 配置类型")
+    value = payload.get("value")
+    if section == "inbounds":
+        if not isinstance(value, list):
+            raise HTTPException(status_code=400, detail="inbounds 必须是 JSON 数组")
+    elif not isinstance(value, dict):
+        raise HTTPException(status_code=400, detail=f"{section} 必须是 JSON 对象")
+    path = _source_file(section)
+    if path is None:
+        raise HTTPException(status_code=404, detail=f"{section}.json 不存在，无法保存")
+    output = value
+    if section == "inbounds":
+        try:
+            current = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(current, dict) and set(current) == {"inbounds"}:
+                output = {"inbounds": value}
+        except (OSError, json.JSONDecodeError):
+            pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{section}-", suffix=".json", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(output, handle, ensure_ascii=False, indent=2)
+            handle.write("\\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    return {"ok": True, "section": section}
 
 
 @router.get("/files", dependencies=[Depends(_auth)])
