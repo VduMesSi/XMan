@@ -108,8 +108,13 @@ def build_runtime_config(
             raise ConfigError("invalid VLESS outbound: settings.port must be between 1 and 65535")
         settings["address"] = exit_ip
 
-    # Do not carry over workstation-local listeners from the source template.
-    inbounds = []
+    # Preserve user-defined inbounds, replacing only XMan-managed listeners.
+    existing_inbounds = config.get("inbounds", [])
+    if not isinstance(existing_inbounds, list):
+        raise ConfigError("inbounds must be an array")
+    managed_tags = {"xman-http", "xman-socks"}
+    inbounds = [copy.deepcopy(item) for item in existing_inbounds
+                if not (isinstance(item, dict) and item.get("tag") in managed_tags)]
     sniffing = {"enabled": True, "destOverride": ["http", "tls"], "routeOnly": True}
     inbounds.extend([
         {
@@ -127,22 +132,10 @@ def build_runtime_config(
         },
     ])
     config["inbounds"] = inbounds
-    log_config = config.get("log")
-    if not isinstance(log_config, dict):
-        log_config = {}
-    log_config["loglevel"] = "warning"
-    config["log"] = log_config
 
+    # Keep the editor's log and routing sections intact; only ensure direct exists.
     outbounds = config.get("outbounds", [])
     tags = {item.get("tag") for item in outbounds if isinstance(item, dict)}
     if "direct" not in tags:
         config.setdefault("outbounds", []).append({"tag": "direct", "protocol": "freedom", "settings": {}})
-    config["routing"] = {
-        "domainStrategy": "IPIfNonMatch",
-        "rules": [
-            {"type": "field", "domain": ["geosite:cn"], "outboundTag": "direct"},
-            {"type": "field", "ip": ["geoip:private", "geoip:cn"], "outboundTag": "direct"},
-            {"type": "field", "network": "tcp,udp", "outboundTag": proxy_tag},
-        ],
-    }
     return config
