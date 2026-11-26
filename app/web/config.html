@@ -99,7 +99,7 @@ async function saveAs(){
 $("load").onclick=()=>load().catch(e=>status(e.message,"error"));
 $("save").onclick=()=>save().catch(e=>status(e.message,"error"));
 $("saveas").onclick=()=>saveAs().catch(e=>status(e.message,"error"));
-$("files").onchange=()=>{if($("files").value)loadedKey=$("files").value};
+
 $("template").addEventListener("change",()=>{try{setXhttp(parse("template"))}catch{}});
 refreshFiles().catch(e=>status(e.message,"error"));
 </script></body></html>
