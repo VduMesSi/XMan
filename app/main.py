@@ -529,6 +529,11 @@ app = FastAPI(title="Xray Manager", version="0.2.0",
 app.include_router(config_editor_router)
 
 
+@app.get("/config", include_in_schema=False)
+async def config_editor_page() -> FileResponse:
+    return FileResponse(Path(__file__).parent / "web" / "config.html")
+
+
 @app.get("/", include_in_schema=False)
 async def dashboard() -> FileResponse:
     return FileResponse(Path(__file__).parent / "web" / "index.html")
