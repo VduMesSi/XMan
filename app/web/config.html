@@ -155,5 +155,5 @@ $("save").onclick=()=>save().catch(e=>status(e.message,"error"));
 $("saveas").onclick=()=>saveAs().catch(e=>status(e.message,"error"));
 
 $("template").addEventListener("change",()=>{try{const t=parse("template");setOutboundFields(t);setXhttp(t)}catch{}});
-(async()=>{try{await loadSourceDefaults();await refreshFiles();}catch(e){status(e.message,"error");}})();
+(async()=>{try{await loadSourceDefaults();}catch(e){status(e.message,"error");}try{await refreshFiles();}catch(e){status(e.message,"error");}})();
 </script></body></html>
