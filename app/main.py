@@ -584,7 +584,9 @@ def runtime_proxy_ips() -> list[str]:
 async def status() -> dict[str, Any]:
     proxy = manager.settings.get("proxy", {})
     return {"active": manager.state.get(), "runtime_ips": runtime_proxy_ips(),
-            "pools": manager.pools.counts(), "faults": fault_history.list_recent(),
+            "pools": manager.pools.counts(),
+            "permanent_ips": manager.pools.permanent_counts(),
+            "faults": fault_history.list_recent(),
             "xray": manager.xray.status(), "geo": manager.geo.status(),
             "access": {"api_port": 7580,
                        "http_port": int(proxy.get("http_port", 7578)),
