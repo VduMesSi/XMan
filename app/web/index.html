@@ -8,7 +8,7 @@
 :root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0b1220;color:#e5e7eb}
 *{box-sizing:border-box}body{margin:0;padding:28px 22px;max-width:1080px;margin-inline:auto}
 header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:4px}
-h1{font-size:25px;margin:0}.header-actions{display:flex;align-items:center;gap:10px}
+h1{font-size:25px;margin:0}.header-actions{display:flex;align-items:center;gap:10px}.page-tabs{display:flex;gap:6px;margin-right:auto;margin-left:24px}.page-tab{display:inline-block;padding:8px 14px;border-radius:8px;background:#1e293b;color:#cbd5e1;text-decoration:none;font-size:13px;font-weight:650}.page-tab.active{background:#2563eb;color:#fff}
 .access-hint{font-size:12px;color:#94a3b8;margin:0 0 20px}
 button{border:0;border-radius:8px;padding:10px 15px;background:#2563eb;color:#fff;font-weight:600;cursor:pointer}
 button.secondary{background:#334155}button:disabled{opacity:.5;cursor:wait}
@@ -46,7 +46,8 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
 <body>
 <header>
   <h1>Xray Manager</h1>
-  <div class="header-actions"><a href="/config" style="color:#93c5fd;text-decoration:none;font-weight:600">Config</a>
+  <nav class="page-tabs"><a class="page-tab active" href="/">Dashboard</a><a class="page-tab" href="/config">Config Manager</a></nav>
+  <div class="header-actions">
     <span id="connection" class="status-line">未连接</span>
     <button id="token-open" class="secondary" type="button">Token</button>
   </div>
