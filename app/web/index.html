@@ -68,7 +68,7 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
   <div class="metrics">
     <div class="metric"><div class="metric-label">Active IP（运行节点）</div><div id="active-ip" class="ip-list"><span class="metric-sub">—</span></div><div id="active-family" class="metric-sub">当前运行配置中的出口地址</div></div>
     <div class="metric"><div class="metric-label">IP 运行时长</div><div id="ip-uptime" class="metric-value">—</div><div class="metric-sub">当前出口持续时间</div></div>
-    <div class="metric"><div class="metric-label">优选库 IP</div><div id="pool-total" class="metric-value">—</div><div class="metric-sub">永久库地址总数（CF + G）</div></div>
+    <div class="metric"><div class="metric-label">优选库 IP</div><div id="pool-total" class="metric-value">—</div><div id="pool-breakdown" class="metric-sub">永久库总数（CF + G）</div></div>
   </div>
   <div class="pools">
     <span>ipv60 Pool：<strong id="pool-ipv60">—</strong></span>
@@ -136,7 +136,18 @@ async function refresh(){
   const total60=Number(pools.ipv60?.total||0),total6=Number(pools.ipv6?.total||0);
   $("pool-ipv60").textContent=Number(pools.ipv60?.available||0)+" 可用 / "+total60+" 总计";
   $("pool-ipv6").textContent=Number(pools.ipv6?.available||0)+" 可用 / "+total6+" 总计";
-  $("pool-total").textContent=total60+total6;
+  const permanent=data.permanent_ips||{};
+  const permanent60=permanent.ipv60||{},permanent6=permanent.ipv6||{};
+  if(permanent60.available===true&&permanent6.available===true){
+   const permanentTotal=Number(permanent60.total||0)+Number(permanent6.total||0);
+   const permanentActive=Number(permanent60.active||0)+Number(permanent6.active||0);
+   const permanentHistorical=Number(permanent60.historical||0)+Number(permanent6.historical||0);
+   $("pool-total").textContent=permanentTotal;
+   $("pool-breakdown").textContent="有效 "+permanentActive+" · 历史 "+permanentHistorical;
+  }else{
+   $("pool-total").textContent="—";
+   $("pool-breakdown").textContent="永久库数据库暂不可用";
+  }
   $("access-hint").textContent="HTTP "+(access.http_port??"—")+" · SOCKS5 "+(access.socks5_port??"—")+" · API "+(access.api_port??"—");
   $("xray-state").textContent=data.xray?.running?"运行中":"未运行";
   $("xray-state").className=data.xray?.running?"ok":"bad";
