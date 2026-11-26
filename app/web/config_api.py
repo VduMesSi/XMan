@@ -168,7 +168,12 @@ def _save(body: SaveBody, allow_overwrite: bool) -> dict[str, Any]:
     if target.exists() and not allow_overwrite:
         raise HTTPException(status_code=409, detail="目标配置已存在；确认覆盖后重试")
     config = _build(body.model_dump())
-    backup_dir = root / "config-manager" / "backup"
+    backup_root = (root / "config-manager").resolve()
+    if backup_root.parent != root:
+        raise HTTPException(status_code=400, detail="invalid backup directory")
+    backup_dir = (backup_root / "backup").resolve()
+    if backup_dir.parent != backup_root:
+        raise HTTPException(status_code=400, detail="invalid backup directory")
     if target.exists():
         backup_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
