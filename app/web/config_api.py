@@ -61,14 +61,10 @@ def _source_file(section: str) -> Path | None:
     if section not in {"log", "dns", "inbounds", "routing"}:
         raise HTTPException(status_code=400, detail="不支持的 source 配置类型")
     root = _config_dir()
-    candidates = [
-        root / "config-manager" / "source" / f"{section}.json",
-        root / "config-manager" / "source" / "common" / f"{section}.json",
-    ]
-    for candidate in candidates:
-        resolved = candidate.resolve()
-        if resolved.is_file() and root in resolved.parents:
-            return resolved
+    candidate = root / "config-manager" / "source" / f"{section}.json"
+    resolved = candidate.resolve()
+    if resolved.is_file() and root in resolved.parents:
+        return resolved
     return None
 
 
