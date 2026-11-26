@@ -15,10 +15,36 @@ select,input,textarea{width:100%;background:#0b1220;color:#e5e7eb;border:1px sol
 textarea{min-height:220px;resize:vertical;line-height:1.5}.small textarea{min-height:110px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.xhttp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .status{white-space:pre-wrap;color:#94a3b8;font-size:13px;margin:12px 0}.status.error{color:#fca5a5}.status.ok{color:#6ee7b7}
+.source-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.source-tile{min-width:0;min-height:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:#1e293b;border:1px solid #475569;border-radius:9px;color:#e5e7eb;padding:9px;cursor:pointer}
+.source-tile.active{border-color:#60a5fa;background:#1e3a5f}
+.source-tile .source-name{font-size:14px;font-weight:650}
+.source-tile .source-state{font-size:11px;color:#94a3b8;text-align:center;overflow-wrap:anywhere}
+.source-tile .source-state.error{color:#f87171}
+.source-editor{margin-top:12px}
+.source-editor textarea{min-height:240px}
+.source-editor-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+@media(max-width:720px){.grid,.xhttp{grid-template-columns:1fr}.source-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.grid,.xhttp{grid-template-columns:1fr}body{padding:18px 14px}}
 </style></head><body>
 <header><h1>Xray Manager</h1><nav class="page-tabs"><a class="page-tab" href="/">Dashboard</a><a class="page-tab active" href="/config">Config Manager</a></nav></header>
 <p class="hint">编辑完整 Xray 配置。Load 只读取第一个代理 outbound 作为模板；保存时按模板重建六组节点。</p>
+<section class="card">
+<h2>公共 Source JSON</h2>
+<p class="hint">点击方块查看或编辑对应公共配置；保存会直接更新 source 目录中的 JSON 文件。</p>
+<div class="source-grid" id="source-grid">
+<button type="button" class="source-tile" data-source="log"><span class="source-name">Log</span><span class="source-state">读取中…</span></button>
+<button type="button" class="source-tile" data-source="dns"><span class="source-name">DNS</span><span class="source-state">读取中…</span></button>
+<button type="button" class="source-tile" data-source="inbounds"><span class="source-name">Inbounds</span><span class="source-state">读取中…</span></button>
+<button type="button" class="source-tile" data-source="routing"><span class="source-name">Routing</span><span class="source-state">读取中…</span></button>
+</div>
+<div id="source-editor" class="source-editor" hidden>
+<label id="source-editor-label">JSON</label>
+<textarea id="source-content" spellcheck="false"></textarea>
+<div class="source-editor-actions"><button id="source-cancel" type="button" class="secondary">Cancel</button><button id="source-save" type="button">Save</button></div>
+<div id="source-editor-status" class="status"></div>
+</div>
+</section>
 <div class="actions">
 <select id="files" style="max-width:260px"><option value="">选择配置文件</option></select>
 <button id="load" class="secondary">Load</button><button id="save">Save</button><button id="saveas" class="secondary">Save As</button>
@@ -114,15 +140,50 @@ function collect(){
  }
  return {key:loadedKey,log:parse("log"),dns:parse("dns"),inbounds:parse("inbounds"),routing:parse("routing"),proxy_template:template,other_outbounds:parse("others"),other_root:otherRoot};
 }
-async function loadSourceDefaults(){
- const d=await api("/api/v1/config-editor/source");
- const source=d.source||{};
- for(const field of ["log","dns","inbounds","routing"]){
-  if(Object.prototype.hasOwnProperty.call(source,field))put(field,source[field]);
- }
- if(d.files?.length)status("已读取公共 Source 文件："+d.files.join("、"),"ok");
- else status("Source 目录中未找到 log.json、dns.json、inbounds.json、routing.json","error");
+const sourceValues={};let activeSource="";
+function renderSourceTiles(errors={}){
+ document.querySelectorAll("[data-source]").forEach(tile=>{
+  const name=tile.dataset.source,state=tile.querySelector(".source-state");
+  tile.classList.toggle("active",name===activeSource);
+  state.className="source-state"+(errors[name]?" error":"");
+  state.textContent=errors[name]|| (Object.prototype.hasOwnProperty.call(sourceValues,name)?"已读取":"未读取");
+ });
 }
+async function loadSourceDefaults(){
+ const d=await api("/api/v1/config-editor/source"),source=d.source||{},errors=d.errors||{};
+ for(const field of ["log","dns","inbounds","routing"]){
+  if(Object.prototype.hasOwnProperty.call(source,field)){sourceValues[field]=source[field];put(field,source[field]);}
+ }
+ renderSourceTiles(errors);
+ const problems=Object.values(errors);
+ if(problems.length)status("公共 Source 文件存在问题：\\n"+problems.join("\\n"),"error");
+ else status("四个公共 Source JSON 已读取。","ok");
+}
+function openSourceEditor(section){
+ activeSource=section;$("source-editor").hidden=false;
+ $("source-editor-label").textContent=section+".json";
+ $("source-content").value=JSON.stringify(sourceValues[section]??(section==="inbounds"?[]:{}),null,2);
+ $("source-editor-status").textContent="";renderSourceTiles();
+}
+async function saveSource(){
+ if(!activeSource)return;
+ let value;
+ try{value=JSON.parse($("source-content").value);}catch(e){$("source-editor-status").textContent="JSON 格式错误："+e.message;$("source-editor-status").className="status error";return;}
+ if(activeSource==="inbounds"?!Array.isArray(value):(!value||typeof value!=="object"||Array.isArray(value))){
+  $("source-editor-status").textContent=activeSource==="inbounds"?"inbounds 顶层必须是数组":"顶层必须是 JSON 对象";
+  $("source-editor-status").className="status error";return;
+ }
+ const button=$("source-save");button.disabled=true;
+ try{
+  await api("/api/v1/config-editor/source/"+activeSource,{method:"PUT",body:JSON.stringify({value})});
+  sourceValues[activeSource]=value;put(activeSource,value);
+  $("source-editor-status").textContent="保存成功";$("source-editor-status").className="status ok";renderSourceTiles();
+ }catch(e){$("source-editor-status").textContent="保存失败："+e.message;$("source-editor-status").className="status error";}
+ finally{button.disabled=false;}
+}
+document.querySelectorAll("[data-source]").forEach(tile=>tile.addEventListener("click",()=>openSourceEditor(tile.dataset.source)));
+$("source-cancel").onclick=()=>{$("source-editor").hidden=true;activeSource="";renderSourceTiles();};
+$("source-save").onclick=saveSource;
 async function refreshFiles(){
  const d=await api("/api/v1/config-editor/files");const s=$("files");s.replaceChildren(new Option("选择配置文件",""));
  d.files.forEach(f=>s.add(new Option(f.filename,f.key)));if(loadedKey)s.value=loadedKey;
