@@ -100,7 +100,7 @@ function setXhttp(template){
  put("xh-extra",x.extra||{});
 }
 function collect(){
- const template=parse("template"),stream=template.streamSettings||{};
+ const template=parse("template");syncOutboundFields(template);const stream=template.streamSettings||{};
  const path=$("xh-path").value,host=$("xh-host").value,mode=$("xh-mode").value,extra=parse("xh-extra");
  if(!extra||typeof extra!=="object"||Array.isArray(extra))throw Error("xhttpSettings.extra 必须是 JSON 对象");
  if(Object.prototype.hasOwnProperty.call(stream,"xhttpSettings")||path||host||mode||Object.keys(extra).length){
