@@ -58,13 +58,15 @@ function setXhttp(template){
 function collect(){
  const template=parse("template"),stream=template.streamSettings||{};
  const path=$("xh-path").value,host=$("xh-host").value,mode=$("xh-mode").value,extra=parse("xh-extra");
- if(path||host||mode||Object.keys(extra).length){
+ if(!extra||typeof extra!=="object"||Array.isArray(extra))throw Error("xhttpSettings.extra 必须是 JSON 对象");
+ if(Object.prototype.hasOwnProperty.call(stream,"xhttpSettings")||path||host||mode||Object.keys(extra).length){
   const x={...(stream.xhttpSettings||{})};
   if(path)x.path=path;else delete x.path;
   if(host)x.host=host;else delete x.host;
   if(mode)x.mode=mode;else delete x.mode;
   if(Object.keys(extra).length)x.extra=extra;else delete x.extra;
-  stream.xhttpSettings=x;template.streamSettings=stream;
+  if(Object.keys(x).length)stream.xhttpSettings=x;else delete stream.xhttpSettings;
+  template.streamSettings=stream;
  }
  return {key:loadedKey,log:parse("log"),dns:parse("dns"),inbounds:parse("inbounds"),routing:parse("routing"),proxy_template:template,other_outbounds:parse("others"),other_root:otherRoot};
 }
