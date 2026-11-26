@@ -116,7 +116,7 @@ function collect(){
 }
 async function refreshFiles(){
  const d=await api("/api/v1/config-editor/files");const s=$("files");s.replaceChildren(new Option("选择配置文件",""));
- d.files.forEach(f=>s.add(new Option(f.filename,f.key)));
+ d.files.forEach(f=>s.add(new Option(f.filename,f.key)));if(loadedKey)s.value=loadedKey;
 }
 async function load(){
  const key=$("files").value;if(!key)throw Error("请先选择配置文件");
