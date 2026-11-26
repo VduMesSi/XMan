@@ -38,11 +38,35 @@ def _key(value: str) -> str:
 
 
 def _path(key: str) -> Path:
+    """Resolve config names case-insensitively, preserving the actual on-disk filename."""
     root = _config_dir()
-    target = (root / f"config_{_key(key)}.json").resolve()
+    normalized = _key(key)
+    if root.is_dir():
+        matches = [p for p in root.glob("config_*.json")
+                   if p.is_file() and p.stem[7:].strip().lower() == normalized]
+        if len(matches) > 1:
+            raise HTTPException(status_code=409, detail="存在大小写不一致的同名配置文件")
+        if matches:
+            return matches[0].resolve()
+    target = (root / f"config_{normalized}.json").resolve()
     if target.parent != root:
         raise HTTPException(status_code=400, detail="invalid config path")
     return target
+
+
+def _source_file(section: str) -> Path | None:
+    if section not in {"log", "dns", "inbounds", "routing"}:
+        raise HTTPException(status_code=400, detail="不支持的 source 配置类型")
+    root = _config_dir()
+    candidates = [
+        root / "config-manager" / "source" / f"{section}.json",
+        root / "config-manager" / "source" / "common" / f"{section}.json",
+    ]
+    for candidate in candidates:
+        resolved = candidate.resolve()
+        if resolved.is_file() and root in resolved.parents:
+            return resolved
+    return None
 
 
 def _is_proxy(item: Any) -> bool:
@@ -131,6 +155,27 @@ class SaveBody(BaseModel):
 
 class SaveAsBody(SaveBody):
     overwrite: bool = False
+
+
+@router.get("/source", dependencies=[Depends(_auth)])
+async def load_source_defaults() -> dict[str, Any]:
+    """Read the four shared source JSON files, supporting both flat and common/ layouts."""
+    values: dict[str, Any] = {}
+    found: list[str] = []
+    for section in ("log", "dns", "inbounds", "routing"):
+        path = _source_file(section)
+        if path is None:
+            continue
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=400, detail=f"{section}.json 读取失败：{exc}") from exc
+        expected_list = section == "inbounds"
+        if (expected_list and not isinstance(value, list)) or (not expected_list and not isinstance(value, dict)):
+            raise HTTPException(status_code=400, detail=f"{section}.json 顶层格式不正确")
+        values[section] = value
+        found.append(str(path.relative_to(_config_dir())))
+    return {"source": values, "files": found}
 
 
 @router.get("/files", dependencies=[Depends(_auth)])
