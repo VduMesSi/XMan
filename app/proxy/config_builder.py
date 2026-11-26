@@ -79,8 +79,7 @@ def build_runtime_config(
                 xhttp_settings = stream_settings.get("xhttpSettings")
                 if not isinstance(xhttp_settings, dict):
                     raise ConfigError("domain rotation requires xhttpSettings")
-                if "host" in xhttp_settings:
-                    xhttp_settings["host"] = domain
+                xhttp_settings["host"] = domain
             else:
                 raise ConfigError("domain rotation supports TLS WebSocket or XHTTP outbound")
         nodes = settings.get("vnext")
@@ -125,6 +124,12 @@ def build_runtime_config(
     managed_tags = {"xman-http", "xman-socks"}
     inbounds = [copy.deepcopy(item) for item in existing_inbounds
                 if not (isinstance(item, dict) and item.get("tag") in managed_tags)]
+    reserved_ports = {http_port, socks_port}
+    for inbound in inbounds:
+        if isinstance(inbound, dict) and inbound.get("port") in reserved_ports:
+            raise ConfigError(
+                f"custom inbound {inbound.get('tag', '(untagged)')} conflicts with XMan HTTP/SOCKS port"
+            )
     sniffing = {"enabled": True, "destOverride": ["http", "tls"], "routeOnly": True}
     inbounds.extend([
         {
