@@ -153,6 +153,16 @@ class MergedConfigTests(unittest.TestCase):
             self.assertEqual(state.get_domain_states("cfu")["cf6x"], "six.example")
             self.assertEqual(second["node_ips"], node_ips)
             self.assertEqual(len(set(second["node_ips"].values())), 6)
+            changed_nodes = dict(node_ips)
+            changed_nodes["cfu-node-3"] = "2001:db8::30"
+            state.set_active("ipv60", "2001:db8::1", "/tmp/xray.json", "cfu",
+                             domain_states={"cf5x": "new-five.example", "cf6x": "six.example"},
+                             node_ips=changed_nodes)
+            third = state.get()
+            self.assertEqual(third["node_ip_updated_at"]["cfu-node-1"],
+                             second["node_ip_updated_at"]["cfu-node-1"])
+            self.assertNotEqual(third["node_ip_updated_at"]["cfu-node-3"],
+                                second["node_ip_updated_at"]["cfu-node-3"])
 
 
 if __name__ == "__main__":
