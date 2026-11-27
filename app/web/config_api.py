@@ -329,7 +329,8 @@ async def merge_cloudflare_configs(payload: dict[str, Any]) -> dict[str, Any]:
     files = {key: path for key, path in _config_files()}
     merged: dict[str, Any] | None = None
     nodes: list[dict[str, Any]] = []
-    other_by_tag: dict[str, dict[str, Any]] = {}\n    legacy_proxy_tags: set[str] = set()
+    other_by_tag: dict[str, dict[str, Any]] = {}
+    legacy_proxy_tags: set[str] = set()
     for source_key, count, prefix in plans[target_key]:
         source_path = files.get(source_key)
         if source_path is None:
