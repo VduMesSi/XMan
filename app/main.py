@@ -364,7 +364,6 @@ class Manager:
                 log.warning("Proxy health probe failed once; waiting for confirmation")
                 return False
             self.health_fail = 0
-            active = self.state.get()
             # A single shared HTTP probe may traverse any round-robin outbound.
             # It cannot identify which node failed, so do not penalize an arbitrary IP.
             log.warning("Proxy health failure is not attributable to a specific balancer node; no per-node IP feedback")
@@ -488,7 +487,7 @@ class Manager:
                         failed_precheck = True
                         break
                 if failed_precheck:
-                    if not self.wan_alive():
+                    if last_error == "WAN unavailable; candidates not penalized":
                         break
                     continue
                 attempted.update(ip_by_tag.values())
