@@ -375,9 +375,21 @@ class Manager:
                     int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
                     secret("http_user"), secret("http_password"), domain=domain,
                 )
+                built_proxies = [item for item in built.get("outbounds", [])
+                                 if isinstance(item, dict) and item.get("tag", "").startswith("proxy-")]
+                first_stream = built_proxies[0].get("streamSettings", {}) if built_proxies else {}
+                transport = first_stream.get("network", "unknown") if isinstance(first_stream, dict) else "unknown"
+                xhttp = first_stream.get("xhttpSettings", {}) if isinstance(first_stream, dict) else {}
+                log.info("Activating config key=%s file=%s family=%s transport=%s xhttp_path=%s xhttp_mode=%s domain=%s exit_ip=%s",
+                         config_key, base_path.name, family, transport,
+                         xhttp.get("path") if isinstance(xhttp, dict) else None,
+                         xhttp.get("mode") if isinstance(xhttp, dict) else None,
+                         domain, ip)
                 try:
                     self.xray.apply(built)
-                except ProxyVerificationError:
+                except ProxyVerificationError as activation_error:
+                    log.warning("Config activation verification failed; previous runtime config restored: key=%s file=%s transport=%s error=%s",
+                                config_key, base_path.name, transport, activation_error)
                     if not self.wan_alive():
                         last_error = "WAN unavailable during proxy verification; candidate not penalized"
                         break
@@ -388,6 +400,9 @@ class Manager:
                     last_error = "proxy end-to-end verification failed"
                     continue
                 self.state.set_active(family, ip, str(self.xray.config_path), config_key, domain=domain)
+                log.info("Config activation succeeded: key=%s file=%s transport=%s xhttp_path=%s domain=%s exit_ip=%s",
+                         config_key, base_path.name, transport,
+                         xhttp.get("path") if isinstance(xhttp, dict) else None, domain, ip)
                 self.pools.mark_result(family, ip, True)
                 return {"ok": True, "family": family, "config": config_key, "ip": ip,
                         "domain": domain, "xray": self.xray.status()}
@@ -396,7 +411,7 @@ class Manager:
             self._rotation_lock.release()
 
     def rotate_domain(self, config_key: str) -> dict[str, Any]:
-        """Rotate only SNI/WS Host while keeping the currently active exit IP."""
+        """Rotate TLS SNI and the transport-specific host while keeping the active exit IP."""
         if config_key not in self.configs:
             raise ValueError(f"unknown config: {config_key}")
         if not self._rotation_lock.acquire(blocking=False):
