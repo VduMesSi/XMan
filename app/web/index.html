@@ -188,8 +188,10 @@ async function refresh(){
   const [data,configs]=await Promise.all([api("/api/v1/status"),api("/api/v1/configs")]);
   const active=data.active||{},pools=data.pools||{},access=data.access||{};
   const runtimeIps=Array.isArray(data.runtime_ips)&&data.runtime_ips.length?data.runtime_ips:(active.active_ip?[active.active_ip]:[]);
+  const runtimeNodes=active.node_ips&&typeof active.node_ips==="object"&&Object.keys(active.node_ips).length
+   ?Object.entries(active.node_ips):runtimeIps.map((ip,index)=>["node-"+(index+1),ip]);
   const ipContainer=$("active-ip");ipContainer.replaceChildren();
-  if(runtimeIps.length)runtimeIps.forEach(ip=>{const chip=document.createElement("span");chip.className="ip-chip";chip.textContent=ip;ipContainer.appendChild(chip);});
+  if(runtimeNodes.length)runtimeNodes.forEach(([tag,ip])=>{const chip=document.createElement("span");chip.className="ip-chip";chip.textContent=tag+" · "+ip;ipContainer.appendChild(chip);});
   else ipContainer.textContent="暂无运行节点";
   $("active-family").textContent=(active.active_family||"—")+" · "+(active.config_key||"未选择配置");
   const updated=Number(active.ip_updated_at||active.updated_at);
