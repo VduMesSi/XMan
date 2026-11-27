@@ -43,7 +43,7 @@ def discover_config_files(config_dir: Path) -> dict[str, tuple[str, Path]]:
         if not match or not path.is_file():
             continue
         key = match.group(1).strip().lower()
-        if not key or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", key):
+        if not re.fullmatch(r"(?:cf|g)[a-z0-9_-]*[a-z0-9]|(?:cf|g)", key):
             log.warning("Ignoring config with invalid name: %s", path.name)
             continue
         if key.startswith("cf"):
