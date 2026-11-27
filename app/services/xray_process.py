@@ -49,7 +49,7 @@ class XrayProcess:
         if not Path(self.binary).is_file():
             raise FileNotFoundError(f"Xray binary not found: {self.binary}")
         result = subprocess.run(
-            [self.binary, "run", "-test", "-config", str(candidate)],
+            [self.binary, "run", "-test", "-format", "json", "-config", str(candidate)],
             capture_output=True, text=True, timeout=30, check=False,
         )
         if result.returncode:
@@ -81,7 +81,7 @@ class XrayProcess:
         self._log_handle = self.log_path.open("ab", buffering=0)
         try:
             self.process = subprocess.Popen(
-                [self.binary, "run", "-config", str(self.config_path)],
+                [self.binary, "run", "-format", "json", "-config", str(self.config_path)],
                 cwd=str(self.runtime_dir),
                 stdout=self._log_handle, stderr=subprocess.STDOUT,
             )
