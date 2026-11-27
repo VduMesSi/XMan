@@ -164,8 +164,8 @@ class Manager:
         for group in groups:
             key, prefix, domains = group["key"], group["prefix"], group["domains"]
             current = saved.get(key)
-            if current not in domains:
-                current = self._choose_from_domains(domains, current)
+            if not current:
+                current = self._choose_from_domains(domains)
             if not current:
                 continue
             selected[key] = current
@@ -511,7 +511,8 @@ class Manager:
                         log.warning("Proxy verification failed with domain %s; not penalizing exit IP", domain)
                     last_error = "proxy end-to-end verification failed"
                     continue
-                self.state.set_active(family, ip, str(self.xray.config_path), config_key, domain=domain,\n                                      domain_states=domain_states if domain_groups else None)
+                self.state.set_active(family, ip, str(self.xray.config_path), config_key, domain=domain,
+                                      domain_states=domain_states if domain_groups else None)
                 log.info("Config activation succeeded: key=%s file=%s transport=%s xhttp_path=%s domain=%s exit_ip=%s",
                          config_key, base_path.name, transport,
                          xhttp.get("path") if isinstance(xhttp, dict) else None, domain, ip)
