@@ -182,6 +182,7 @@ class SaveBody(BaseModel):
     inbounds: list[Any]
     routing: dict[str, Any]
     proxy_template: dict[str, Any]
+    proxy_nodes: list[dict[str, Any]] | None = None
     other_outbounds: list[dict[str, Any]] = Field(default_factory=list)
     other_root: dict[str, Any] = Field(default_factory=dict)
 
@@ -399,7 +400,7 @@ async def merge_cloudflare_configs(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(merged, handle, ensure_ascii=False, indent=2)
-            handle.write("\\n")
+            handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp_name, target)
