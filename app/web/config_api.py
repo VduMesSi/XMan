@@ -68,7 +68,10 @@ def _path(key: str) -> Path:
     matches = [path for found_key, path in _config_files() if found_key == normalized]
     if matches:
         return matches[0]
-    target = (root / f"config_{normalized}.json").resolve()
+    filename = {"cf12": "config_CF12.json", "cfu": "config_CFU.json"}.get(
+        normalized, f"config_{normalized}.json"
+    )
+    target = (root / filename).resolve()
     if target.parent != root:
         raise HTTPException(status_code=400, detail="invalid config path")
     return target
