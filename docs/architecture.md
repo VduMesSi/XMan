@@ -57,13 +57,9 @@ Templates are external NAS-mounted files, not committed source files. Update eac
 
 ## Routing baseline
 
-The application generates the routing rules in `app/proxy/config_builder.py`:
+The common routing JSON is stored under `config/config-manager/source/routing.json` and propagated to all templates by Config Manager. Existing China/private direct rules are retained. For CF12 and CFU, proxy-target rules are rewritten to the profile's native Xray balancer (`cf12-balancer` or `cfu-balancer`), which selects among all six semantic outbound tags using `roundRobin`. Other profiles retain their existing outbound routing behavior.
 
-1. `geosite:cn` -> DIRECT.
-2. `geoip:private` and `geoip:cn` -> DIRECT.
-3. Remaining TCP/UDP -> the selected VLESS/VMess proxy outbound.
-
-These rules are currently fixed in code; the example YAML does not expose routing overrides. GeoIP and GeoSite assets are provisioned locally and checked by `GeoManager`; Xray Manager does not download or update them.
+GeoIP and GeoSite assets are provisioned locally and checked by `GeoManager`; Xray Manager does not download or update them.
 
 ## Core components
 
