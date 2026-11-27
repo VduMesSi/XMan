@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -135,6 +136,42 @@ class MergedConfigTests(unittest.TestCase):
         self.assertEqual([group["key"] for group in cfu], ["cf5x", "cf6x", "cf7x"])
         self.assertEqual([group["prefix"] for group in cfu],
                          ["cfu-5x-", "cfu-6x-", "cfu-7x-"])
+
+    def test_dashboard_reads_applied_domains_from_active_runtime_for_cfu_and_cf12(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            runtime_path = Path(directory) / "config.json"
+            runtime = {"outbounds": [
+                outbound("cfu-5x-1", "a"), outbound("cfu-5x-2", "b"),
+                outbound("cfu-6x-1", "c"), outbound("cfu-6x-2", "d"),
+                outbound("cfu-7x-1", "e"), outbound("cfu-7x-2", "f"),
+                outbound("cf12-cf1-1", "g"), outbound("cf12-cf1-2", "h"),
+                outbound("cf12-cf1-3", "i"), outbound("cf12-cf2-1", "j"),
+                outbound("cf12-cf2-2", "k"), outbound("cf12-cf2-3", "l"),
+            ]}
+            for item in runtime["outbounds"]:
+                tag = item["tag"]
+                domain = ("active-five.example" if tag.startswith("cfu-5x-") else
+                          "active-six.example" if tag.startswith("cfu-6x-") else
+                          "active-seven.example" if tag.startswith("cfu-7x-") else
+                          "active-cf1.example" if tag.startswith("cf12-cf1-") else
+                          "active-cf2.example")
+                item["streamSettings"]["tlsSettings"]["serverName"] = domain
+                item["streamSettings"]["xhttpSettings"]["host"] = domain
+            runtime_path.write_text(json.dumps(runtime), encoding="utf-8")
+            manager = Manager.__new__(Manager)
+            manager.state = type("State", (), {"get": lambda self: {"config_key": "cfu"}})()
+            manager.xray = type("Xray", (), {"config_path": runtime_path})()
+            self.assertEqual(manager._runtime_domain_for_group("cfu", "cfu-5x-"),
+                             "active-five.example")
+            self.assertEqual(manager._runtime_domain_for_group("cfu", "cfu-6x-"),
+                             "active-six.example")
+            self.assertEqual(manager._runtime_domain_for_group("cfu", "cfu-7x-"),
+                             "active-seven.example")
+            manager.state = type("State", (), {"get": lambda self: {"config_key": "cf12"}})()
+            self.assertEqual(manager._runtime_domain_for_group("cf12", "cf12-cf1-"),
+                             "active-cf1.example")
+            self.assertEqual(manager._runtime_domain_for_group("cf12", "cf12-cf2-"),
+                             "active-cf2.example")
 
     def test_domain_only_state_update_does_not_reset_ip_uptime(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
