@@ -40,7 +40,8 @@ class RuntimeState:
 
     def set_active(self, family: str, ip: str, config_path: str, config_key: str,
                    domain: str | None = None,
-                   domain_states: dict[str, str] | None = None) -> None:
+                   domain_states: dict[str, str] | None = None,
+                   node_ips: dict[str, str] | None = None) -> None:
         if not isinstance(config_key, str) or not config_key:
             raise ValueError("config_key must be a non-empty string")
         if family not in ("ipv60", "ipv6"):
@@ -55,6 +56,20 @@ class RuntimeState:
                 self._data["ip_updated_at"] = now
             elif not self._data.get("ip_updated_at"):
                 self._data["ip_updated_at"] = self._data.get("updated_at", now)
+            normalized_nodes = ({str(tag): str(node_ip) for tag, node_ip in node_ips.items()
+                                 if str(tag) and str(node_ip)} if isinstance(node_ips, dict) else {"primary": ip})
+            previous_nodes = self._data.get("node_ips", {})
+            previous_node_times = self._data.get("node_ip_updated_at", {})
+            if not isinstance(previous_nodes, dict):
+                previous_nodes = {}
+            if not isinstance(previous_node_times, dict):
+                previous_node_times = {}
+            node_times = {tag: (previous_node_times.get(tag, now)
+                                if previous_nodes.get(tag) == node_ip and previous_config == config_key
+                                else now)
+                          for tag, node_ip in normalized_nodes.items()}
+            self._data["node_ips"] = normalized_nodes
+            self._data["node_ip_updated_at"] = node_times
             if domain is None:
                 self._data.pop("active_domain", None)
                 self._data.pop("domain_updated_at", None)
