@@ -29,7 +29,7 @@ textarea{min-height:220px;resize:vertical;line-height:1.5}.small textarea{min-he
 @media(max-width:720px){.grid,.xhttp{grid-template-columns:1fr}body{padding:18px 14px}}
 </style></head><body>
 <header><h1>Xray Manager</h1><nav class="page-tabs"><a class="page-tab" href="/">Dashboard</a><a class="page-tab active" href="/config">Config Manager</a></nav><div class="header-actions" aria-hidden="true"><span class="status-line ok">已连接</span><button class="secondary" type="button" tabindex="-1">Token</button></div></header>
-<p class="access-hint">编辑完整 Xray 配置。选择配置文件后自动载入；代理节点 tag 自动生成为 proxy-1 至 proxy-6，address 由运行时自动轮换。</p>
+<p class="access-hint">编辑完整 Xray 配置。选择配置文件后自动载入；节点标签按配置自动生成：CF12 为 CF1/CF2 各 3 个，CFU 为 5X/6X/7X 各 2 个；其他配置保留六节点。address 由运行时自动轮换。</p>
 <section class="card">
 <h2>公共 Source JSON</h2>
 <p class="hint">点击方块查看或编辑对应公共配置；保存会直接更新 source 目录中的 JSON 文件。</p>
@@ -57,7 +57,7 @@ textarea{min-height:220px;resize:vertical;line-height:1.5}.small textarea{min-he
 <textarea id="routing" spellcheck="false"></textarea>
 </div>
 <section class="card"><h2>Outbounds · 单节点模板</h2>
-<p class="hint">只编辑第一组代理节点。其他非代理 outbound（如 direct / block）单独保留。保存时自动复制成六组。</p>
+<p class="hint">只编辑第一组代理节点。其他非代理 outbound（如 direct / block）单独保留。保存时自动复制成六组，并按 CF12/CFU 的系列规则生成节点标签。</p>
 <div class="grid">
 <div><label>代理 outbound 模板（完整 JSON）</label><textarea id="template" spellcheck="false"></textarea></div>
 <div><label>非代理 outbounds（JSON 数组）</label><textarea id="others" spellcheck="false"></textarea></div>
