@@ -65,9 +65,9 @@ GeoIP and GeoSite assets are provisioned locally and checked by `GeoManager`; Xr
 
 - `app/main.py`: FastAPI management endpoints, startup discovery of `config_<name>.json` templates, bootstrap, health checks, and rotation scheduler.
 - `app/core/pool.py`: read-only legacy JSON pool snapshots plus a separate feedback overlay.
-- `app/core/selector.py`: weighted candidate selection.
-- `app/core/runtime_state.py`: persisted active-family/IP state and per-config domain-group selections.
-- `app/proxy/config_builder.py`: generates HTTP/SOCKS5 inbounds, per-outbound domain settings, and optional Round Robin balancers.
+- `app/core/selector.py`: weighted candidate selection without replacement for per-outbound unique IP allocation.
+- `app/core/runtime_state.py`: persisted per-outbound IP assignments and update timestamps, legacy primary-IP compatibility, and per-config domain-group selections.
+- `app/proxy/config_builder.py`: applies a distinct IP and optional domain to each proxy outbound, and generates HTTP/SOCKS5 inbounds and optional Round Robin balancers.
 - `app/services/xray_process.py`: Xray process supervision, config testing, proxy verification, and rollback.
 - `app/services/geo_manager.py`: validates locally provisioned GeoIP/GeoSite files.
 - `app/web/index.html`: browser dashboard for status and manual pool rotation.
