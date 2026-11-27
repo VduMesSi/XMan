@@ -19,7 +19,7 @@ h2{font-size:16px;margin:0}.config-list{display:flex;flex-wrap:wrap;gap:9px}
 .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .ip-list{display:flex;flex-wrap:wrap;gap:6px}
 .ip-chip{font-size:13px;font-weight:600;background:#1e3a5f;color:#bfdbfe;padding:5px 8px;border-radius:6px;overflow-wrap:anywhere}
-.domain-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.domain-list{display:flex;flex-direction:column;gap:12px}.domain-family-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
 .domain-item{background:#101b2d;border:1px solid #29384e;border-radius:9px;padding:11px;min-width:0}
 .domain-key{font-weight:650;color:#cbd5e1;margin-bottom:7px}
 .domain-name{font-size:13px;color:#94a3b8;overflow-wrap:anywhere;padding:3px 0}
@@ -78,7 +78,7 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
 </section>
 
 <section class="card">
-  <div class="section-head"><h2>Domain 配置</h2><span class="status-line">CF / G 系列</span></div>
+  <div class="section-head"><h2>Domain 配置</h2><div style="display:flex;align-items:center;gap:10px"><span class="status-line">CF / G 系列</span><button id="refresh-domains" class="secondary" type="button">刷新</button></div></div>
   <div id="domain-list" class="domain-list"><span class="fault-empty">读取中…</span></div>
 </section>
 
@@ -111,6 +111,35 @@ async function api(path,options={}){
  try{data=JSON.parse(body)}catch{data=body}
  if(!response.ok)throw new Error(typeof data==="string"?data:(data.detail||response.statusText));
  return data;
+}
+function renderDomainList(configs){
+ const container=$("domain-list");container.replaceChildren();
+ const items=Array.isArray(configs.configs)?configs.configs:[];
+ if(!items.length){container.textContent="未发现配置";return;}
+ const families=[{key:"ipv60",label:"CF 系列"},{key:"ipv6",label:"G 系列"}];
+ families.forEach(family=>{
+  const group=items.filter(item=>item.family===family.key);
+  if(!group.length)return;
+  const row=document.createElement("div");row.className="domain-family-row";
+  group.forEach(item=>{
+   const card=document.createElement("div");card.className="domain-item";
+   const heading=document.createElement("div");heading.className="domain-key";heading.textContent=item.key+" · "+(item.active?"当前运行":"");
+   card.appendChild(heading);
+   const domains=Array.isArray(item.domains)?item.domains:[];
+   if(!domains.length){const empty=document.createElement("div");empty.className="domain-name";empty.textContent="未配置 domain";card.appendChild(empty);}
+   domains.forEach(domain=>{const line=document.createElement("div");line.className="domain-name"+(domain===item.current_domain?" current":"");line.textContent=(domain===item.current_domain?"● 当前使用 · ":"")+domain;card.appendChild(line);});
+   row.appendChild(card);
+  });
+  container.appendChild(row);
+ });
+}
+async function refreshDomains(){
+ const button=$("refresh-domains");
+ if(!token){setConnection("请设置 Token",false);return;}
+ button.disabled=true;button.textContent="读取中…";
+ try{renderDomainList(await api("/api/v1/configs"));}
+ catch(error){$("domain-list").textContent="Domain 读取失败："+error.message;}
+ finally{button.disabled=false;button.textContent="刷新";}
 }
 function duration(seconds){
  if(!Number.isFinite(seconds)||seconds<0)return "—";
@@ -152,18 +181,7 @@ async function refresh(){
   $("xray-state").textContent=data.xray?.running?"运行中":"未运行";
   $("xray-state").className=data.xray?.running?"ok":"bad";
   $("selected-config").textContent=configs.selected||"—";
-  const domainContainer=$("domain-list");domainContainer.replaceChildren();
-  const configItems=Array.isArray(configs.configs)?configs.configs:[];
-  if(!configItems.length)domainContainer.textContent="未发现配置";
-  configItems.forEach(item=>{
-   const card=document.createElement("div");card.className="domain-item";
-   const heading=document.createElement("div");heading.className="domain-key";heading.textContent=item.key+" · "+(item.family==="ipv60"?"CF":"G")+(item.active?" · 当前运行":"");
-   card.appendChild(heading);
-   const domains=Array.isArray(item.domains)?item.domains:[];
-   if(!domains.length){const empty=document.createElement("div");empty.className="domain-name";empty.textContent="未配置 domain";card.appendChild(empty);}
-   domains.forEach(domain=>{const line=document.createElement("div");line.className="domain-name"+(domain===item.current_domain?" current":"");line.textContent=(domain===item.current_domain?"● 当前使用 · ":"")+domain;card.appendChild(line);});
-   domainContainer.appendChild(card);
-  });
+  renderDomainList(configs);
   const faultContainer=$("fault-list");faultContainer.replaceChildren();
   const faults=Array.isArray(data.faults)?data.faults:[];
   if(!faults.length){const empty=document.createElement("span");empty.className="fault-empty";empty.textContent="暂无记录";faultContainer.appendChild(empty);}
@@ -210,6 +228,7 @@ $("token-form").onsubmit=async event=>{
  }finally{$("token-save").disabled=false;}
 };
 $("refresh").onclick=refresh;
+$("refresh-domains").onclick=refreshDomains;
 if(token)refresh();else setConnection("请设置 Token",false);
 </script>
 </body>
