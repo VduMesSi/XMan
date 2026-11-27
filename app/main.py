@@ -476,6 +476,7 @@ class Manager:
                     try:
                         with socket.create_connection((node_ip, 443), timeout=2.5):
                             pass
+                        self.pools.mark_result(family, node_ip, True)
                     except OSError as exc:
                         last_error = f"TCP 443 precheck failed for {node_tag} ({type(exc).__name__})"
                         if not self.wan_alive():
@@ -551,9 +552,7 @@ class Manager:
                                       node_ips=ip_by_tag)
                 log.info("Config activation succeeded: key=%s file=%s transport=%s xhttp_path=%s domain=%s node_ips=%s",
                          config_key, base_path.name, transport,
-                         xhttp.get("path") if isinstance(xhttp, dict) else None, domain, ip)
-                for node_ip in ip_by_tag.values():
-                    self.pools.mark_result(family, node_ip, True)
+                         xhttp.get("path") if isinstance(xhttp, dict) else None, domain, ip_by_tag)
                 return {"ok": True, "family": family, "config": config_key, "ip": ip,
                         "ips": ip_by_tag, "domain": domain, "domains": domain_states,
                         "xray": self.xray.status()}
