@@ -52,7 +52,7 @@ def _config_files() -> list[tuple[str, Path]]:
         if not re.fullmatch(r"(?:cf|g)[a-z0-9_-]*[a-z0-9]|(?:cf|g)", key):
             continue
         if key in seen:
-            raise HTTPException(status_code=409, detail=f"配置文件名称重复（忽略大小写）：{key}")
+            continue
         resolved = path.resolve()
         if resolved.parent != root:
             raise HTTPException(status_code=400, detail=f"配置文件路径不能指向 config 目录之外：{path.name}")
