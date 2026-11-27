@@ -86,6 +86,21 @@ class Manager:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
         return data if isinstance(data, dict) else {}
 
+    def reload_settings(self) -> None:
+        """Reload the mounted settings.yaml so dashboard refresh sees external edits."""
+        path = Path(os.getenv("XMAN_SETTINGS", "/opt/xray-manager/config/settings.yaml"))
+        if not path.exists():
+            path = Path("/opt/xray-manager/config/settings.example.yaml")
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
+            if not isinstance(data, dict):
+                raise ValueError("settings root must be a YAML mapping")
+        except (OSError, yaml.YAMLError, ValueError) as exc:
+            log.error("Could not reload settings from %s; keeping last valid settings: %s", path, exc)
+            return
+        self.settings = data
+        log.info("Reloaded settings from %s", path)
+
     def domains_for(self, config_key: str | None) -> list[str]:
         """Read and validate the optional domain list for the active config key."""
         if not config_key:
@@ -378,7 +393,8 @@ class Manager:
                        3600), 6 * 3600)
 
     def refresh_configs(self) -> None:
-        """Re-scan config_*.json so files saved by the Config editor appear immediately."""
+        """Reload settings.yaml and re-scan config_*.json for dashboard/API refreshes."""
+        self.reload_settings()
         self.configs = discover_config_files(self.config_dir)
 
     def list_configs(self) -> dict[str, Any]:
@@ -526,6 +542,7 @@ class Manager:
 
     def rotate_domain(self, config_key: str, group_key: str | None = None) -> dict[str, Any]:
         """Rotate one domain group (or the legacy config domain) without changing the exit IP."""
+        self.reload_settings()
         if config_key not in self.configs:
             raise ValueError(f"unknown config: {config_key}")
         if not self._rotation_lock.acquire(blocking=False):
