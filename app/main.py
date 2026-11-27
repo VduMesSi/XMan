@@ -863,8 +863,15 @@ async def rotation_scheduler() -> None:
                 continue
             family = manager.configs[selected][0]
             try:
-                # IP rotation preserves all current domain-group selections.
-                await asyncio.to_thread(manager.rotate, family, selected, False)
+                active = manager.state.get()
+                node_ips = active.get("node_ips", {}) if active.get("config_key") == selected else {}
+                if isinstance(node_ips, dict) and node_ips:
+                    # Rotate one outbound at a time; every other node keeps its IP.
+                    node_tag = random.choice(list(node_ips))
+                    await asyncio.to_thread(manager.rotate_node, selected, node_tag)
+                else:
+                    # First activation or legacy state: allocate a complete distinct set.
+                    await asyncio.to_thread(manager.rotate, family, selected, False)
                 next_rotation = time.monotonic() + manager.next_rotation_delay()
             except Exception:
                 log.exception("Scheduled rotation failed; retrying after a short backoff")
