@@ -110,6 +110,7 @@ def _split(config: dict[str, Any]) -> dict[str, Any]:
         "inbounds": config.get("inbounds", []),
         "routing": config.get("routing", {}),
         "proxy_template": copy.deepcopy(proxies[0]),
+        "proxy_nodes": copy.deepcopy(proxies),
         "other_outbounds": [copy.deepcopy(item) for item in outbounds if not _is_proxy(item)],
         "proxy_count": len(proxies),
         "other_root": {key: copy.deepcopy(value) for key, value in config.items()
@@ -139,8 +140,16 @@ def _build(payload: dict[str, Any]) -> dict[str, Any]:
     original_tag = template.get("tag")
     if not isinstance(original_tag, str) or not original_tag:
         raise HTTPException(status_code=400, detail="代理模板必须包含 tag")
-    # XMan has exactly six managed proxy nodes; every node is a deep copy of
-    # the first template and differs only by its deterministic tag.
+    # Preserve independently configured node parameters when all six are supplied.
+    supplied_nodes = payload.get("proxy_nodes")
+    if supplied_nodes is not None:
+        if (not isinstance(supplied_nodes, list) or len(supplied_nodes) != 6
+                or any(not _is_proxy(node) for node in supplied_nodes)):
+            raise HTTPException(status_code=400, detail="proxy_nodes 必须是包含六个有效代理 outbound 的数组")
+        source_nodes = copy.deepcopy(supplied_nodes)
+    else:
+        source_nodes = [copy.deepcopy(template) for _ in range(6)]
+
     if key == "cf12":
         node_tags = [
             *(f"cf12-cf1-{index}" for index in range(1, 4)),
@@ -156,8 +165,7 @@ def _build(payload: dict[str, Any]) -> dict[str, Any]:
         node_tags = [f"proxy-{index}" for index in range(1, 7)]
 
     nodes = []
-    for tag in node_tags:
-        node = copy.deepcopy(template)
+    for node, tag in zip(source_nodes, node_tags):
         node["tag"] = tag
         nodes.append(node)
     tags = [x.get("tag") for x in others if isinstance(x.get("tag"), str)]
@@ -302,6 +310,104 @@ async def save_source(section: str, payload: dict[str, Any]) -> dict[str, Any]:
         "files": [path.name for path, _ in config_updates],
         "backup_dir": str(backup_dir.relative_to(root)),
     }
+
+
+@router.post("/merge-cloudflare", dependencies=[Depends(_auth)])
+async def merge_cloudflare_configs(payload: dict[str, Any]) -> dict[str, Any]:
+    """Create CF12/CFU templates from legacy configs without discarding node-specific settings."""
+    target_key = str(payload.get("target", "")).strip().lower()
+    plans = {
+        "cf12": [("cf1", 3, "cf12-cf1-"), ("cf2", 3, "cf12-cf2-")],
+        "cfu": [("cf5x", 2, "cfu-5x-"), ("cf6x", 2, "cfu-6x-"), ("cf7x", 2, "cfu-7x-")],
+    }
+    if target_key not in plans:
+        raise HTTPException(status_code=400, detail="target 仅支持 cf12 或 cfu")
+    target = _path(target_key)
+    if target.exists():
+        raise HTTPException(status_code=409, detail=f"{target.name} 已存在；请先备份或在 Config Manager 中另行处理")
+    files = {key: path for key, path in _config_files()}
+    merged: dict[str, Any] | None = None
+    nodes: list[dict[str, Any]] = []
+    other_by_tag: dict[str, dict[str, Any]] = {}
+    for source_key, count, prefix in plans[target_key]:
+        source_path = files.get(source_key)
+        if source_path is None:
+            raise HTTPException(status_code=404, detail=f"缺少旧配置 config_{source_key.upper()}.json")
+        try:
+            source = json.loads(source_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=400, detail=f"{source_path.name} 读取失败：{exc}") from exc
+        if not isinstance(source, dict):
+            raise HTTPException(status_code=400, detail=f"{source_path.name} 根节点必须是 JSON 对象")
+        if merged is None:
+            merged = copy.deepcopy(source)
+        source_outbounds = source.get("outbounds")
+        if not isinstance(source_outbounds, list):
+            raise HTTPException(status_code=400, detail=f"{source_path.name} outbounds 必须是数组")
+        proxy_nodes = [copy.deepcopy(item) for item in source_outbounds if _is_proxy(item)]
+        if len(proxy_nodes) < count:
+            raise HTTPException(status_code=400, detail=f"{source_path.name} 只有 {len(proxy_nodes)} 个代理节点，需要至少 {count} 个")
+        for index, node in enumerate(proxy_nodes[:count], 1):
+            node["tag"] = f"{prefix}{index}"
+            nodes.append(node)
+        for item in source_outbounds:
+            if isinstance(item, dict) and not _is_proxy(item):
+                tag = item.get("tag")
+                if isinstance(tag, str):
+                    other_by_tag.setdefault(tag, copy.deepcopy(item))
+    assert merged is not None
+    # Shared Source JSON is authoritative when present; otherwise keep the first source's common sections.
+    for section in ("log", "dns", "inbounds", "routing"):
+        source_path = _source_file(section)
+        if source_path is not None:
+            try:
+                value = json.loads(source_path.read_text(encoding="utf-8"))
+                if section == "inbounds" and isinstance(value, dict) and set(value) == {"inbounds"}:
+                    value = value["inbounds"]
+                if (section == "inbounds" and isinstance(value, list)) or (
+                    section != "inbounds" and isinstance(value, dict)
+                ):
+                    merged[section] = value
+            except (OSError, json.JSONDecodeError):
+                raise HTTPException(status_code=400, detail=f"公共 {section}.json 无法读取")
+    routing = merged.setdefault("routing", {})
+    if not isinstance(routing, dict):
+        raise HTTPException(status_code=400, detail="routing 必须是 JSON 对象")
+    balancer_tag = f"{target_key}-balancer"
+    selector = [f"{target_key}-"]
+    balancers = routing.setdefault("balancers", [])
+    if not isinstance(balancers, list):
+        raise HTTPException(status_code=400, detail="routing.balancers 必须是数组")
+    balancers = [item for item in balancers if not (isinstance(item, dict) and item.get("tag") == balancer_tag)]
+    balancers.append({"tag": balancer_tag, "selector": selector, "strategy": {"type": "roundRobin"}})
+    routing["balancers"] = balancers
+    rules = routing.setdefault("rules", [])
+    if not isinstance(rules, list):
+        raise HTTPException(status_code=400, detail="routing.rules 必须是数组")
+    rewritten = False
+    for rule in rules:
+        if isinstance(rule, dict):
+            route_target = rule.get("outboundTag")
+            if isinstance(route_target, str) and (route_target.startswith("proxy-") or route_target.startswith("cf")):
+                rule.pop("outboundTag", None)
+                rule["balancerTag"] = balancer_tag
+                rewritten = True
+    if not rewritten:
+        rules.append({"type": "field", "network": "tcp,udp", "balancerTag": balancer_tag})
+    merged["outbounds"] = nodes + list(other_by_tag.values())
+    fd, temp_name = tempfile.mkstemp(prefix=".merge-", suffix=".json", dir=_config_dir())
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(merged, handle, ensure_ascii=False, indent=2)
+            handle.write("\\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_name, target)
+    finally:
+        Path(temp_name).unlink(missing_ok=True)
+    return {"ok": True, "key": target_key, "filename": target.name,
+            "proxy_count": len(nodes), "node_tags": [node["tag"] for node in nodes],
+            "sources": [key for key, _, _ in plans[target_key]]}
 
 
 @router.get("/files", dependencies=[Depends(_auth)])
