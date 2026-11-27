@@ -17,8 +17,8 @@ button.secondary{background:#334155}button:disabled{opacity:.5;cursor:wait}
 h2{font-size:16px;margin:0}.config-list{display:flex;flex-wrap:wrap;gap:9px}
 .config-list button{margin:0}.config-list button.selected{background:#0f766e}
 .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.ip-list{display:flex;flex-wrap:wrap;gap:6px}
-.ip-chip{font-size:13px;font-weight:600;background:#1e3a5f;color:#bfdbfe;padding:5px 8px;border-radius:6px;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:5px}.ip-chip button{margin-left:2px;padding:2px 6px;border-radius:5px;background:#334155;font-size:11px;line-height:1.4}
+.ip-list{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,minmax(0,auto));grid-auto-columns:minmax(0,1fr);gap:6px;align-items:start;min-width:0}
+.ip-chip{font-size:13px;font-weight:600;background:#1e3a5f;color:#bfdbfe;padding:5px 8px;border-radius:6px;overflow-wrap:anywhere;display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;width:100%}.ip-chip button{margin-left:2px;padding:2px 6px;border-radius:5px;background:#334155;font-size:11px;line-height:1.4}
 .domain-list{display:flex;flex-direction:column;gap:10px}.domain-family-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px}.domain-family-row.cf-merged{width:100%}.domain-family-row.ordinary-row{gap:8px}.domain-family-row.ordinary-row .domain-item{flex:0 1 auto;min-width:120px}.domain-family-row.cf-merged .domain-item{width:100%}.domain-groups-inline{display:flex;align-items:center;gap:16px;flex-wrap:nowrap;min-width:0}.domain-group-inline{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;white-space:nowrap;margin:0}.domain-group-inline .domain-key{margin:0}.domain-group-inline .domain-name{padding:0;font-size:12px}.domain-group-inline button{padding:3px 7px;font-size:11px;flex:0 0 auto}@media(max-width:600px){.domain-groups-inline{flex-wrap:wrap;gap:8px 14px}}
 .domain-item{background:#101b2d;border:1px solid #29384e;border-radius:9px;padding:11px;min-width:0}
 .domain-key{font-weight:650;color:#cbd5e1;margin-bottom:7px}
