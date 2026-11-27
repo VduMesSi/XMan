@@ -119,7 +119,7 @@ class Manager:
                 continue
             domain = raw.strip().lower().rstrip(".")
             if (domain and len(domain) <= 253
-                    and re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}", domain)
+                    and re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain)
                     and domain not in domains):
                 domains.append(domain)
         return domains
