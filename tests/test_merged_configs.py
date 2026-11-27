@@ -82,6 +82,15 @@ class MergedConfigTests(unittest.TestCase):
         with self.assertRaises(LookupError):
             choose_distinct_ips(candidates[:5], 6)
 
+    def test_builder_rejects_incomplete_or_duplicate_node_ip_map(self) -> None:
+        base = {"outbounds": [outbound("node-a", "a"), outbound("node-b", "b")]}
+        args = (base, "2001:db8::1", "127.0.0.1", 7578, 7579, "user", "password")
+        with self.assertRaises(ValueError):
+            build_runtime_config(*args, ip_by_tag={"node-a": "2001:db8::1"})
+        with self.assertRaises(ValueError):
+            build_runtime_config(*args, ip_by_tag={
+                "node-a": "2001:db8::1", "node-b": "2001:db8::1"})
+
     def test_builder_keeps_single_ip_legacy_compatibility(self) -> None:
         base = {"outbounds": [outbound("proxy-1", "uuid")], "routing": {"rules": []}}
         built = build_runtime_config(base, "2001:db8::99", "127.0.0.1", 7578, 7579,
