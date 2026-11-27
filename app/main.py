@@ -763,6 +763,14 @@ async def activate_config(config_key: str) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@app.post("/api/v1/configs/{config_key}/domains/{group_key}/rotate", dependencies=[Depends(require_token)])
+async def rotate_config_domain(config_key: str, group_key: str) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(manager.rotate_domain, config_key, group_key)
+    except (ValueError, LookupError, FileNotFoundError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @app.get("/api/v1/pools/{family}", dependencies=[Depends(require_token)])
 async def pool(family: str) -> dict[str, Any]:
     try:
