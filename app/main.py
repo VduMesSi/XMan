@@ -559,9 +559,11 @@ class Manager:
                 for group in groups:
                     key, prefix, domains = group["key"], group["prefix"], group["domains"]
                     current = saved.get(key)
-                    if current not in domains:
-                        current = self._choose_from_domains(domains, current)
+                    if not current:
+                        current = self._choose_from_domains(domains)
                     if key == group_key or group_key is None:
+                        if current not in domains:
+                            current = self._choose_from_domains(domains)
                         if len(domains) > 1:
                             current = self._choose_from_domains(domains, current)
                     if current:
