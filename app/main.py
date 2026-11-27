@@ -365,10 +365,9 @@ class Manager:
                 return False
             self.health_fail = 0
             active = self.state.get()
-            family, ip = active.get("active_family"), active.get("active_ip")
-            if family in ("ipv60", "ipv6") and ip:
-                # Two remote proxy failures with WAN reachable: report the active exit.
-                self.pools.mark_result(family, ip, False)
+            # A single shared HTTP probe may traverse any round-robin outbound.
+            # It cannot identify which node failed, so do not penalize an arbitrary IP.
+            log.warning("Proxy health failure is not attributable to a specific balancer node; no per-node IP feedback")
         else:
             # A dead process is not itself evidence that the current exit IP is bad.
             try:
@@ -472,6 +471,7 @@ class Manager:
                     last_error = str(exc)
                     break
                 ip_by_tag = {tag: str(item["ip"]) for tag, item in zip(node_tags, selected)}
+                attempted.update(ip_by_tag.values())
                 failed_precheck = False
                 for node_tag, node_ip in ip_by_tag.items():
                     try:
@@ -542,11 +542,8 @@ class Manager:
                     if not self.wan_alive():
                         last_error = "WAN unavailable during proxy verification; candidate not penalized"
                         break
-                    if domain is None and not domain_groups:
-                        self.pools.mark_result(family, ip, False)
-                    else:
-                        log.warning("Proxy verification failed with domain selection %s; not penalizing exit IP",
-                                    domain_states or domain)
+                    log.warning("Proxy verification failed for a multi-node runtime; failure is not attributable to one outbound, so no IP was penalized (domains=%s)",
+                                domain_states or domain)
                     last_error = "proxy end-to-end verification failed"
                     continue
                 self.state.set_active(family, ip, str(self.xray.config_path), config_key, domain=domain,
@@ -627,21 +624,44 @@ class Manager:
                     return {"ok": True, "config": config_key, "domain": current,
                             "skipped": "no alternate domain"}
 
+            node_ips = active.get("node_ips", {})
+            if not isinstance(node_ips, dict) or not node_ips:
+                # Migrate older runtime state from the last committed Xray config.
+                try:
+                    runtime = json.loads(self.xray.config_path.read_text(encoding="utf-8"))
+                    node_ips = {str(item.get("tag")): str(item.get("settings", {}).get("address"))
+                                for item in proxy_outbounds(runtime)
+                                if item.get("tag") and isinstance(item.get("settings"), dict)
+                                and item["settings"].get("address")}
+                except (OSError, json.JSONDecodeError):
+                    node_ips = {}
+            if not node_ips:
+                node_ips = {str(item.get("tag")): str(active["active_ip"])
+                            for item in proxy_outbounds(base) if item.get("tag")}
+            base_tags = {str(item.get("tag")) for item in proxy_outbounds(base)}
+            if set(node_ips) != base_tags:
+                raise RuntimeError("saved per-node IP map does not match the active config template; reactivate the config before rotating domains")
+            unique_ips = list(node_ips.values())
+            if len(unique_ips) != len(set(unique_ips)):
+                raise RuntimeError("saved runtime contains duplicate node IPs; reactivate the config to allocate distinct IPs")
+            first_ip = next(iter(node_ips.values()))
             balancer_tag, balancer_selector = self._balancer_options(config_key)
             built = build_runtime_config(
-                base, str(active["active_ip"]), str(proxy.get("listen_host", "0.0.0.0")),
+                base, first_ip, str(proxy.get("listen_host", "0.0.0.0")),
                 int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
                 secret("http_user"), secret("http_password"), domain=domain,
-                domain_by_tag=domain_by_tag or None,
+                domain_by_tag=domain_by_tag or None, ip_by_tag=node_ips,
                 balancer_tag=balancer_tag, balancer_selector=balancer_selector,
             )
             self.xray.apply(built)
-            self.state.set_active(str(active["active_family"]), str(active["active_ip"]),
+            self.state.set_active(str(active["active_family"]), first_ip,
                                   str(self.xray.config_path), config_key, domain=domain,
-                                  domain_states=domain_states if groups else None)
-            log.info("Rotated domain group for %s/%s; IP unchanged", config_key, group_key or "all")
+                                  domain_states=domain_states if groups else None,
+                                  node_ips=node_ips)
+            log.info("Rotated domain group for %s/%s; all %d node IPs unchanged",
+                     config_key, group_key or "all", len(node_ips))
             return {"ok": True, "config": config_key, "group": group_key,
-                    "ip": active["active_ip"], "domain": domain,
+                    "ip": first_ip, "ips": node_ips, "domain": domain,
                     "domains": domain_states, "xray": self.xray.status()}
         finally:
             self._rotation_lock.release()
