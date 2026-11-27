@@ -66,7 +66,7 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
 <section class="card">
   <div class="section-head">
     <h2>运行状态</h2>
-    <button id="refresh" class="secondary" type="button">刷新</button>
+    <button id="refresh" class="secondary" type="button" title="刷新">↻</button>
   </div>
   <div class="metrics">
     <div class="metric"><div class="metric-label">Active IP（运行节点）</div><div id="active-ip" class="ip-list"><span class="metric-sub">—</span></div><div id="active-family" class="metric-sub">当前运行配置中的出口地址</div></div>
@@ -81,7 +81,7 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
 </section>
 
 <section class="card">
-  <div class="section-head"><h2>Domain 配置</h2><div style="display:flex;align-items:center;gap:10px"><span class="status-line">CF / G 系列</span><button id="refresh-domains" class="secondary" type="button">刷新</button></div></div>
+  <div class="section-head"><h2>Domain 配置</h2><div style="display:flex;align-items:center;gap:10px"><span class="status-line">CF / G 系列</span><button id="refresh-domains" class="secondary" type="button" title="刷新">↻</button></div></div>
   <div id="domain-list" class="domain-list"><span class="fault-empty">读取中…</span></div>
 </section>
 
@@ -157,7 +157,7 @@ function renderDomainList(configs){
     count.textContent=domainGroup.domains.length+"域名";groupBox.appendChild(count);
     if(item.active){
      const button=document.createElement("button");button.type="button";button.className="secondary";
-     button.textContent="刷新";button.title="刷新 "+domainGroup.key.toUpperCase()+" 域名";
+     button.textContent="↻";button.title="刷新 "+domainGroup.key.toUpperCase()+" 域名";
      button.onclick=()=>rotateDomainGroup(item.key,domainGroup.key,button);groupBox.appendChild(button);
     }
     groupsRow.appendChild(groupBox);
@@ -182,7 +182,7 @@ async function rotateDomainGroup(configKey,groupKey,button){
   await api("/api/v1/configs/"+encodeURIComponent(configKey)+"/domains/"+encodeURIComponent(groupKey)+"/rotate",{method:"POST"});
   await refresh();
  }catch(error){$("action").textContent="域名刷新失败："+error.message;}
- finally{button.disabled=false;button.textContent="刷新 "+groupKey.toUpperCase();}
+ finally{button.disabled=false;button.textContent="↻";}
 }
 
 async function refreshDomains(){
@@ -191,7 +191,7 @@ async function refreshDomains(){
  button.disabled=true;button.textContent="读取中…";
  try{renderDomainList(await api("/api/v1/configs"));}
  catch(error){$("domain-list").textContent="Domain 读取失败："+error.message;}
- finally{button.disabled=false;button.textContent="刷新";}
+ finally{button.disabled=false;button.textContent="↻";}
 }
 function duration(seconds){
  if(!Number.isFinite(seconds)||seconds<0)return "—";
@@ -207,9 +207,9 @@ async function refresh(){
  try{
   const [data,configs]=await Promise.all([api("/api/v1/status"),api("/api/v1/configs")]);
   const active=data.active||{},pools=data.pools||{},access=data.access||{};
-  const runtimeIps=Array.isArray(data.runtime_ips)&&data.runtime_ips.length?data.runtime_ips:(active.active_ip?[active.active_ip]:[]);
-  const runtimeNodes=active.node_ips&&typeof active.node_ips==="object"&&Object.keys(active.node_ips).length
-   ?Object.entries(active.node_ips):runtimeIps.map((ip,index)=>["node-"+(index+1),ip]);
+  // Display actual addresses read from Xray's loaded runtime config.
+  const runtimeNodes=data.runtime_node_ips&&typeof data.runtime_node_ips==="object"
+   ?Object.entries(data.runtime_node_ips):[];
   const ipContainer=$("active-ip");ipContainer.replaceChildren();
   if(runtimeNodes.length)runtimeNodes.forEach(([tag,ip])=>{
    const chip=document.createElement("span");chip.className="ip-chip";
