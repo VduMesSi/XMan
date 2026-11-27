@@ -22,8 +22,8 @@ from fastapi.responses import FileResponse
 from .core.pool import PoolRepository
 from .core.fault_history import FaultHistory
 from .core.runtime_state import RuntimeState
-from .core.selector import choose_ip
-from .proxy.config_builder import build_runtime_config
+from .core.selector import choose_distinct_ips
+from .proxy.config_builder import build_runtime_config, proxy_outbounds
 from .services.xray_process import LocalProxyError, ProxyVerificationError, XrayProcess
 from .services.geo_manager import GeoManager
 
@@ -448,30 +448,50 @@ class Manager:
         try:
             candidates = self.pools.list_candidates(family)
             active = self.state.get()
-            attempted: set[str] = {active["active_ip"]} if active.get("active_family") == family and active.get("active_ip") else set()
+            base_path = self.configs[config_key][1]
+            if not base_path.is_file():
+                raise FileNotFoundError(f"Missing {config_key} VLESS/VMess template: {base_path}")
+            base = json.loads(base_path.read_text(encoding="utf-8"))
+            self._validate_merged_template(config_key, base)
+            proxy_items = proxy_outbounds(base)
+            node_tags = [str(item.get("tag", "")) for item in proxy_items]
+            if not node_tags or any(not tag for tag in node_tags) or len(set(node_tags)) != len(node_tags):
+                raise RuntimeError("every proxy outbound must have a unique non-empty tag")
+            attempted: set[str] = set()
+            if active.get("active_family") == family and active.get("config_key") == config_key:
+                previous_nodes = active.get("node_ips", {})
+                if isinstance(previous_nodes, dict):
+                    attempted.update(str(value) for value in previous_nodes.values() if value)
+                elif active.get("active_ip"):
+                    attempted.add(str(active["active_ip"]))
             last_error = "no eligible candidate"
             for _ in range(5):
                 try:
-                    candidate = choose_ip(candidates, attempted)
-                except LookupError:
+                    selected = choose_distinct_ips(candidates, len(node_tags), attempted)
+                except LookupError as exc:
+                    last_error = str(exc)
                     break
-                ip = candidate["ip"]
-                attempted.add(ip)
-                try:
-                    with socket.create_connection((ip, 443), timeout=2.5):
-                        pass
-                except OSError as exc:
-                    last_error = f"TCP 443 precheck failed: {type(exc).__name__}"
-                    if not self.wan_alive():
-                        last_error = "WAN unavailable; candidate not penalized"
+                ip_by_tag = {tag: str(item["ip"]) for tag, item in zip(node_tags, selected)}
+                failed_precheck = False
+                for node_tag, node_ip in ip_by_tag.items():
+                    try:
+                        with socket.create_connection((node_ip, 443), timeout=2.5):
+                            pass
+                    except OSError as exc:
+                        last_error = f"TCP 443 precheck failed for {node_tag} ({type(exc).__name__})"
+                        if not self.wan_alive():
+                            last_error = "WAN unavailable; candidates not penalized"
+                            failed_precheck = True
+                            break
+                        self.pools.mark_result(family, node_ip, False)
+                        attempted.add(node_ip)
+                        failed_precheck = True
                         break
-                    self.pools.mark_result(family, ip, False)
+                if failed_precheck:
+                    if not self.wan_alive():
+                        break
                     continue
-                base_path = self.configs[config_key][1]
-                if not base_path.is_file():
-                    raise FileNotFoundError(f"Missing {config_key} VLESS/VMess template: {base_path}")
-                base = json.loads(base_path.read_text(encoding="utf-8"))
-                self._validate_merged_template(config_key, base)
+                ip = next(iter(ip_by_tag.values()))
                 proxy = self.settings.get("proxy", {})
                 auth = self.settings.get("credentials", {})
                 required = ("http_user", "http_password")
@@ -498,6 +518,7 @@ class Manager:
                     int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
                     secret("http_user"), secret("http_password"), domain=domain,
                     domain_by_tag=domain_by_tag or None,
+                    ip_by_tag=ip_by_tag,
                     balancer_tag=balancer_tag, balancer_selector=balancer_selector,
                 )
                 built_proxies = [item for item in built.get("outbounds", [])
@@ -529,13 +550,16 @@ class Manager:
                     last_error = "proxy end-to-end verification failed"
                     continue
                 self.state.set_active(family, ip, str(self.xray.config_path), config_key, domain=domain,
-                                      domain_states=domain_states if domain_groups else None)
+                                      domain_states=domain_states if domain_groups else None,
+                                      node_ips=ip_by_tag)
                 log.info("Config activation succeeded: key=%s file=%s transport=%s xhttp_path=%s domain=%s exit_ip=%s",
                          config_key, base_path.name, transport,
                          xhttp.get("path") if isinstance(xhttp, dict) else None, domain, ip)
-                self.pools.mark_result(family, ip, True)
+                for node_ip in ip_by_tag.values():
+                    self.pools.mark_result(family, node_ip, True)
                 return {"ok": True, "family": family, "config": config_key, "ip": ip,
-                        "domain": domain, "domains": domain_states, "xray": self.xray.status()}
+                        "ips": ip_by_tag, "domain": domain, "domains": domain_states,
+                        "xray": self.xray.status()}
             raise RuntimeError(last_error)
         finally:
             self._rotation_lock.release()
