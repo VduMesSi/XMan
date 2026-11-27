@@ -948,39 +948,42 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "service": "xray-manager"}
 
 
-def runtime_proxy_ips() -> list[str]:
-    """Read all configured proxy outbound addresses from the committed Xray runtime."""
+def runtime_proxy_node_ips() -> dict[str, str]:
+    """Read the actual tag-to-address mapping from Xray's committed runtime config."""
     path = manager.xray.config_path
     try:
         config = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return []
-    found: list[str] = []
-    outbounds = config.get("outbounds", [])
-    if not isinstance(outbounds, list):
-        return []
-    for outbound in outbounds:
-        if not isinstance(outbound, dict) or outbound.get("protocol") not in ("vless", "vmess"):
-            continue
+        return {}
+    found: dict[str, str] = {}
+    for outbound in proxy_outbounds(config):
+        tag = outbound.get("tag")
         settings = outbound.get("settings")
-        if not isinstance(settings, dict):
+        if not isinstance(tag, str) or not tag or not isinstance(settings, dict):
             continue
-        addresses: list[Any] = []
-        if isinstance(settings.get("address"), str):
-            addresses.append(settings["address"])
-        nodes = settings.get("vnext")
-        if isinstance(nodes, list):
-            addresses.extend(node.get("address") for node in nodes if isinstance(node, dict))
-        for address in addresses:
-            if isinstance(address, str) and address.strip() and address not in found:
-                found.append(address)
+        address = settings.get("address")
+        if not isinstance(address, str) or not address.strip():
+            nodes = settings.get("vnext")
+            if isinstance(nodes, list):
+                address = next((node.get("address") for node in nodes
+                                if isinstance(node, dict) and isinstance(node.get("address"), str)
+                                and node["address"].strip()), None)
+        if isinstance(address, str) and address.strip():
+            found[tag] = address.strip()
     return found
+
+
+def runtime_proxy_ips() -> list[str]:
+    """Read unique proxy addresses from the actual committed Xray runtime."""
+    return list(dict.fromkeys(runtime_proxy_node_ips().values()))
 
 
 @app.get("/api/v1/status", dependencies=[Depends(require_token)])
 async def status() -> dict[str, Any]:
     proxy = manager.settings.get("proxy", {})
-    return {"active": manager.state.get(), "runtime_ips": runtime_proxy_ips(),
+    runtime_node_ips = runtime_proxy_node_ips()
+    return {"active": manager.state.get(), "runtime_ips": list(dict.fromkeys(runtime_node_ips.values())),
+            "runtime_node_ips": runtime_node_ips,
             "pools": manager.pools.counts(),
             "permanent_ips": manager.pools.permanent_counts(),
             "faults": fault_history.list_recent(),
