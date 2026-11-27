@@ -45,7 +45,7 @@ def _config_files() -> list[tuple[str, Path]]:
     if not root.is_dir():
         return found
     for path in sorted(root.iterdir(), key=lambda item: item.name.lower()):
-        match = re.fullmatch(r"config_(.+)\\.json", path.name, flags=re.IGNORECASE)
+        match = re.fullmatch(r"config_(.+)\.json", path.name, flags=re.IGNORECASE)
         if not match or not path.is_file():
             continue
         key = match.group(1).strip().lower()
