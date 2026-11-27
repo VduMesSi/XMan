@@ -18,8 +18,8 @@ h2{font-size:16px;margin:0}.config-list{display:flex;flex-wrap:wrap;gap:9px}
 .config-list button{margin:0}.config-list button.selected{background:#0f766e}
 .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .ip-list{display:flex;flex-wrap:wrap;gap:6px}
-.ip-chip{font-size:13px;font-weight:600;background:#1e3a5f;color:#bfdbfe;padding:5px 8px;border-radius:6px;overflow-wrap:anywhere}.ip-chip button{margin-left:6px;padding:2px 6px;border-radius:5px;background:#334155;font-size:11px;line-height:1.4}
-.domain-list{display:flex;flex-direction:column;gap:12px}.domain-family-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.ip-chip{font-size:13px;font-weight:600;background:#1e3a5f;color:#bfdbfe;padding:5px 8px;border-radius:6px;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:5px}.ip-chip button{margin-left:2px;padding:2px 6px;border-radius:5px;background:#334155;font-size:11px;line-height:1.4}
+.domain-list{display:flex;flex-direction:column;gap:10px}.domain-family-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px}.domain-family-row.cf-merged{width:100%}.domain-family-row.ordinary-row{gap:8px}.domain-family-row.ordinary-row .domain-item{flex:0 1 auto;min-width:120px}.domain-family-row.cf-merged .domain-item{width:100%}.domain-groups-inline{display:flex;align-items:center;gap:16px;flex-wrap:nowrap;min-width:0}.domain-group-inline{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;white-space:nowrap;margin:0}.domain-group-inline .domain-key{margin:0}.domain-group-inline .domain-name{padding:0;font-size:12px}.domain-group-inline button{padding:3px 7px;font-size:11px;flex:0 0 auto}@media(max-width:600px){.domain-groups-inline{flex-wrap:wrap;gap:8px 14px}}
 .domain-item{background:#101b2d;border:1px solid #29384e;border-radius:9px;padding:11px;min-width:0}
 .domain-key{font-weight:650;color:#cbd5e1;margin-bottom:7px}
 .domain-name{font-size:13px;color:#94a3b8;overflow-wrap:anywhere;padding:3px 0}
@@ -123,43 +123,46 @@ function renderDomainList(configs){
  let rendered=0;
  families.forEach(family=>{
   const group=items.filter(item=>item.family===family.key);
-  group.forEach(item=>{
-   const merged=mergedKeys.has(String(item.key).toLowerCase());
+  const ordinary=group.filter(item=>!mergedKeys.has(String(item.key).toLowerCase())&&Array.isArray(item.domains)&&item.domains.length);
+  if(ordinary.length){
+   const row=document.createElement("div");row.className="domain-family-row ordinary-row";
+   ordinary.forEach(item=>{
+    const card=document.createElement("div");card.className="domain-item";
+    const heading=document.createElement("span");heading.className="domain-key";
+    heading.textContent=item.key.toUpperCase()+(item.active?" · ":" ");
+    card.appendChild(heading);
+    const count=document.createElement("span");count.className="domain-name";
+    count.textContent=item.domains.length+" 个域名";card.appendChild(count);
+    row.appendChild(card);rendered++;
+   });
+   container.appendChild(row);
+  }
+  group.filter(item=>mergedKeys.has(String(item.key).toLowerCase())).forEach(item=>{
    const domainGroups=Array.isArray(item.domain_groups)?item.domain_groups:[];
-   const domains=Array.isArray(item.domains)?item.domains:[];
-   // Hide ordinary profiles with no configured domains; merged CF profiles
-   // remain visible only when at least one domain group has candidates.
-   if(merged ? !domainGroups.some(g=>Array.isArray(g.domains)&&g.domains.length) : !domains.length)return;
-   const row=document.createElement("div");
-   row.className="domain-family-row"+(merged?" cf-merged":"");
-   const card=document.createElement("div");
-   card.className="domain-item"+(merged?" cf-merged-item":"");
+   if(!domainGroups.some(g=>Array.isArray(g.domains)&&g.domains.length))return;
+   const row=document.createElement("div");row.className="domain-family-row cf-merged";
+   const card=document.createElement("div");card.className="domain-item";
    const heading=document.createElement("div");heading.className="domain-key";
    heading.textContent=item.key.toUpperCase()+(item.active?" · 当前运行":"");
    card.appendChild(heading);
-   if(merged){
-    domainGroups.forEach(domainGroup=>{
-     if(!Array.isArray(domainGroup.domains)||!domainGroup.domains.length)return;
-     const groupBox=document.createElement("div");groupBox.className="domain-group-inline";
-     const groupHead=document.createElement("div");groupHead.className="domain-key";
-     groupHead.textContent=domainGroup.key.toUpperCase();groupBox.appendChild(groupHead);
-     const current=document.createElement("div");current.className="domain-name current";
-     current.textContent=domainGroup.current_domain||"尚未初始化";groupBox.appendChild(current);
-     const count=document.createElement("div");count.className="domain-name";
-     count.textContent=domainGroup.domains.length+" 个域名";groupBox.appendChild(count);
-     if(item.active){
-      const button=document.createElement("button");button.type="button";button.className="secondary";
-      button.textContent="刷新";button.title="刷新 "+domainGroup.key.toUpperCase()+" 域名";
-      button.onclick=()=>rotateDomainGroup(item.key,domainGroup.key,button);groupBox.appendChild(button);
-     }
-     card.appendChild(groupBox);
-    });
-   }else{
-    const count=document.createElement("div");count.className="domain-name";
-    count.textContent=domains.length+" 个域名";
-    card.appendChild(count);
-   }
-   row.appendChild(card);container.appendChild(row);rendered++;
+   const groupsRow=document.createElement("div");groupsRow.className="domain-groups-inline";
+   domainGroups.forEach(domainGroup=>{
+    if(!Array.isArray(domainGroup.domains)||!domainGroup.domains.length)return;
+    const groupBox=document.createElement("div");groupBox.className="domain-group-inline";
+    const groupHead=document.createElement("span");groupHead.className="domain-key";
+    groupHead.textContent=domainGroup.key.toUpperCase();groupBox.appendChild(groupHead);
+    const current=document.createElement("span");current.className="domain-name current";
+    current.textContent=domainGroup.current_domain||"尚未初始化";groupBox.appendChild(current);
+    const count=document.createElement("span");count.className="domain-name";
+    count.textContent=domainGroup.domains.length+"域名";groupBox.appendChild(count);
+    if(item.active){
+     const button=document.createElement("button");button.type="button";button.className="secondary";
+     button.textContent="刷新";button.title="刷新 "+domainGroup.key.toUpperCase()+" 域名";
+     button.onclick=()=>rotateDomainGroup(item.key,domainGroup.key,button);groupBox.appendChild(button);
+    }
+    groupsRow.appendChild(groupBox);
+   });
+   card.appendChild(groupsRow);row.appendChild(card);container.appendChild(row);rendered++;
   });
  });
  if(!rendered)container.textContent="暂无已配置域名的配置";
@@ -209,7 +212,9 @@ async function refresh(){
    ?Object.entries(active.node_ips):runtimeIps.map((ip,index)=>["node-"+(index+1),ip]);
   const ipContainer=$("active-ip");ipContainer.replaceChildren();
   if(runtimeNodes.length)runtimeNodes.forEach(([tag,ip])=>{
-   const chip=document.createElement("span");chip.className="ip-chip";chip.append(document.createTextNode(tag+" · "+ip));
+   const chip=document.createElement("span");chip.className="ip-chip";
+   const compactIp=String(ip).includes(":")?String(ip).split(":").slice(-3).join(":"):String(ip);
+   chip.append(document.createTextNode(compactIp));
    if(active.config_key){const button=document.createElement("button");button.type="button";button.textContent="↻";button.title="仅轮换此节点 IP";button.onclick=()=>rotateNode(active.config_key,tag,button);chip.appendChild(button);}
    ipContainer.appendChild(chip);
   });
