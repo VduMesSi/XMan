@@ -51,6 +51,16 @@ def build_runtime_config(
     if not proxy_items:
         raise ConfigError("base config has no supported flat VLESS or legacy vnext outbound")
 
+    if ip_by_tag is not None:
+        tags = [str(item.get("tag", "")) for item in proxy_items]
+        if any(not tag for tag in tags) or len(set(tags)) != len(tags):
+            raise ConfigError("per-node IP allocation requires unique non-empty proxy outbound tags")
+        if set(ip_by_tag) != set(tags):
+            raise ConfigError("ip_by_tag must contain exactly one IP for every proxy outbound tag")
+        values = [str(ip_by_tag[tag]).strip() for tag in tags]
+        if any(not value for value in values) or len(set(values)) != len(values):
+            raise ConfigError("every proxy outbound must receive a distinct non-empty IP address")
+
     proxy_tag = proxy_items[0].get("tag")
     if not proxy_tag:
         raise ConfigError("the first proxy outbound must have a tag")
