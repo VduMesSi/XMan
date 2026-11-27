@@ -201,9 +201,11 @@ def build_runtime_config(
             if not isinstance(rule, dict):
                 continue
             target = rule.get("outboundTag")
-            if target in proxy_tags or (isinstance(target, str) and
-                                         (target.startswith("proxy-") or target.startswith("cf12-")
-                                          or target.startswith("cfu-"))):
+            if rule.get("balancerTag") == balancer_tag:
+                rewritten = True
+            elif target in proxy_tags or (isinstance(target, str) and
+                                           (target.startswith("proxy-") or target.startswith("cf12-")
+                                            or target.startswith("cfu-"))):
                 rule.pop("outboundTag", None)
                 rule["balancerTag"] = balancer_tag
                 rewritten = True
