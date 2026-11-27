@@ -53,6 +53,17 @@ def build_runtime_config(
 
     for outbound in proxy_items:
         settings = outbound["settings"]
+        stream_settings = outbound.get("streamSettings")
+        if isinstance(stream_settings, dict):
+            network = stream_settings.get("network")
+            if network in ("xhttp", "splithttp"):
+                xhttp_settings = stream_settings.get("xhttpSettings")
+                if not isinstance(xhttp_settings, dict):
+                    raise ConfigError(f"{network} outbound requires streamSettings.xhttpSettings")
+                for field in ("path", "host", "mode"):
+                    value = xhttp_settings.get(field)
+                    if value is not None and not isinstance(value, str):
+                        raise ConfigError(f"xhttpSettings.{field} must be a string")
         if domain is not None:
             stream_settings = outbound.get("streamSettings")
             if not isinstance(stream_settings, dict):
