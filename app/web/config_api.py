@@ -118,6 +118,7 @@ def _split(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _build(payload: dict[str, Any]) -> dict[str, Any]:
+    key = _key(str(payload.get("key", "")))
     other_root = payload.get("other_root", {})
     if not isinstance(other_root, dict):
         raise HTTPException(status_code=400, detail="other_root 必须是 JSON 对象")
