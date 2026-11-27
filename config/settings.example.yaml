@@ -19,7 +19,8 @@ wan_check:
     port: 443
     timeout: 5
 
-# Domain rotation is configured per config key. Add cf2/g1/etc. only when needed.
+# Legacy configs use their own key. Merged CF12 reads cf1/cf2; CFU reads cf5x/cf6x/cf7x.
+# Each group has an independent candidate list and randomized rotation interval.
 cf1:
   domain_rotation_hours: [3, 6]
   domains:
@@ -29,3 +30,20 @@ cf1:
     - ws.ausie.de5.net
     - go.talima.ggff.net
     - va.ulri.dpdns.org
+
+
+# CF12 domain groups. Add the CF2 candidates from the existing CF2 configuration.
+cf2:
+  domain_rotation_hours: [3, 6]
+  domains: []
+
+# CFU: each series shares its domain between two nodes, and rotates independently.
+cf5x:
+  domain_rotation_hours: [3, 6]
+  domains: []
+cf6x:
+  domain_rotation_hours: [3, 6]
+  domains: []
+cf7x:
+  domain_rotation_hours: [3, 6]
+  domains: []
