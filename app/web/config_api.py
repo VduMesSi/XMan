@@ -37,20 +37,37 @@ def _key(value: str) -> str:
     return key
 
 
+def _config_files() -> list[tuple[str, Path]]:
+    """Use the same case-insensitive filename rules as Dashboard discovery."""
+    root = _config_dir()
+    found: list[tuple[str, Path]] = []
+    seen: set[str] = set()
+    if not root.is_dir():
+        return found
+    for path in sorted(root.iterdir(), key=lambda item: item.name.lower()):
+        match = re.fullmatch(r"config_(.+)\\.json", path.name, flags=re.IGNORECASE)
+        if not match or not path.is_file():
+            continue
+        key = match.group(1).strip().lower()
+        if not re.fullmatch(r"(?:cf|g)[a-z0-9_-]*[a-z0-9]|(?:cf|g)", key):
+            continue
+        if key in seen:
+            raise HTTPException(status_code=409, detail=f"配置文件名称重复（忽略大小写）：{key}")
+        resolved = path.resolve()
+        if resolved.parent != root:
+            raise HTTPException(status_code=400, detail=f"配置文件路径不能指向 config 目录之外：{path.name}")
+        seen.add(key)
+        found.append((key, resolved))
+    return found
+
+
 def _path(key: str) -> Path:
     """Resolve config names case-insensitively, preserving the actual on-disk filename."""
     root = _config_dir()
     normalized = _key(key)
-    if root.is_dir():
-        matches = [p for p in root.glob("config_*.json")
-                   if p.is_file() and p.stem[7:].strip().lower() == normalized]
-        if len(matches) > 1:
-            raise HTTPException(status_code=409, detail="存在大小写不一致的同名配置文件")
-        if matches:
-            resolved = matches[0].resolve()
-            if resolved.parent != root:
-                raise HTTPException(status_code=400, detail="配置文件路径不能指向 config 目录之外")
-            return resolved
+    matches = [path for found_key, path in _config_files() if found_key == normalized]
+    if matches:
+        return matches[0]
     target = (root / f"config_{normalized}.json").resolve()
     if target.parent != root:
         raise HTTPException(status_code=400, detail="invalid config path")
@@ -121,19 +138,13 @@ def _build(payload: dict[str, Any]) -> dict[str, Any]:
     original_tag = template.get("tag")
     if not isinstance(original_tag, str) or not original_tag:
         raise HTTPException(status_code=400, detail="代理模板必须包含 tag")
-    tag_base = original_tag.rsplit("-", 1)[0] if re.search(r"-[1-6]$", original_tag) else original_tag
-    nodes = [copy.deepcopy(template)]
-    used_tags = {original_tag}
+    # XMan has exactly six managed proxy nodes; every node is a deep copy of
+    # the first template and differs only by its deterministic tag.
+    nodes = []
     for index in range(1, 7):
-        candidate_tag = f"{tag_base}-{index}"
-        if candidate_tag in used_tags:
-            continue
         node = copy.deepcopy(template)
-        node["tag"] = candidate_tag
+        node["tag"] = f"proxy-{index}"
         nodes.append(node)
-        used_tags.add(candidate_tag)
-        if len(nodes) == 6:
-            break
     tags = [x.get("tag") for x in others if isinstance(x.get("tag"), str)]
     generated_tags = [x["tag"] for x in nodes]
     if len(set(generated_tags + tags)) != len(generated_tags + tags):
@@ -200,12 +211,8 @@ async def save_source(section: str, payload: dict[str, Any]) -> dict[str, Any]:
 
     root = _config_dir()
     config_updates: list[tuple[Path, dict[str, Any]]] = []
-    for config_path in sorted(root.glob("config_*.json"), key=lambda p: p.name.lower()):
-        if not config_path.is_file():
-            continue
-        resolved = config_path.resolve()
-        if resolved.parent != root:
-            raise HTTPException(status_code=400, detail=f"配置文件路径不能指向 config 目录之外：{config_path.name}")
+    for _, resolved in _config_files():
+        config_path = resolved
         try:
             config = json.loads(resolved.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -285,13 +292,7 @@ async def save_source(section: str, payload: dict[str, Any]) -> dict[str, Any]:
 @router.get("/files", dependencies=[Depends(_auth)])
 async def list_files() -> dict[str, Any]:
     root = _config_dir()
-    files = []
-    if root.is_dir():
-        for path in sorted(root.glob("config_*.json"), key=lambda p: p.name.lower()):
-            if path.is_file():
-                key = path.stem[7:].lower()
-                if re.fullmatch(r"(?:cf|g)[a-z0-9_-]*[a-z0-9]|(?:cf|g)", key):
-                    files.append({"key": key, "filename": path.name})
+    files = [{"key": key, "filename": path.name} for key, path in _config_files()]
     return {"files": files}
 
 
