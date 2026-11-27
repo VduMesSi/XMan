@@ -395,6 +395,36 @@ class Manager:
         self.reload_settings()
         self.configs = discover_config_files(self.config_dir)
 
+    def _runtime_domain_for_group(self, config_key: str, prefix: str) -> str | None:
+        """Read the domain actually applied to active outbound(s), not just saved intent."""
+        active = self.state.get()
+        if active.get("config_key") != config_key:
+            return None
+        try:
+            runtime = json.loads(self.xray.config_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        domains: list[str] = []
+        for outbound in proxy_outbounds(runtime):
+            tag = str(outbound.get("tag", ""))
+            if not tag.startswith(prefix):
+                continue
+            stream = outbound.get("streamSettings", {})
+            if not isinstance(stream, dict):
+                continue
+            tls = stream.get("tlsSettings", {})
+            domain = tls.get("serverName") if isinstance(tls, dict) else None
+            if not isinstance(domain, str) or not domain.strip():
+                network = stream.get("network")
+                transport = stream.get("xhttpSettings", {}) if network in ("xhttp", "splithttp") else stream.get("wsSettings", {})
+                if isinstance(transport, dict):
+                    domain = transport.get("host")
+                    if not domain and isinstance(transport.get("headers"), dict):
+                        domain = transport["headers"].get("Host")
+            if isinstance(domain, str) and domain.strip() and domain.strip() not in domains:
+                domains.append(domain.strip())
+        return " / ".join(domains) if domains else None
+
     def list_configs(self) -> dict[str, Any]:
         self.refresh_configs()
         selected = self.state.get_selected_config()
@@ -411,7 +441,10 @@ class Manager:
                  "current_domain": active.get("active_domain") if key == active.get("config_key") else None,
                  "domains": self.domains_for(key),
                  "domain_groups": [
-                     {**group, "current_domain": self.state.get_domain_states(key).get(group["key"])}
+                     {**group, "current_domain": (
+                         self._runtime_domain_for_group(key, group["prefix"])
+                         or self.state.get_domain_states(key).get(group["key"]) or None
+                     )}
                      for group in self.domain_groups_for(key)
                  ]}
                 for key, (family, path) in self.configs.items()
