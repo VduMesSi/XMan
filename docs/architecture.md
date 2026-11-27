@@ -39,6 +39,18 @@ The shared directory is selected with `IP_POOL_HOME` in the project-level `.env`
 
 Xray Manager discovers all regular files matching `config_*.json` in the mounted `config` directory at process startup. The suffix (case-insensitive) is the config key. Names beginning with `cf` use the `ipv60` pool; names beginning with `g` use the `ipv6` pool. The dashboard lists the discovered templates dynamically. Adding, removing, or renaming a template requires restarting Xray Manager. No fixed four-config list is maintained in application code.
 
+### Unified Cloudflare profiles
+
+Two merged Cloudflare profiles are supported:
+
+- `config_CF12.json` (`cf12`): six nodes, three copied from the first three proxy outbounds in each of the legacy CF1 and CF2 templates. Node tags are `cf12-cf1-1..3` and `cf12-cf2-1..3`.
+- `config_CFU.json` (`cfu`): six nodes, two copied from each of the legacy CF5X, CF6X, and CF7X templates. Node tags are `cfu-5x-1..2`, `cfu-6x-1..2`, and `cfu-7x-1..2`.
+
+The Config Manager merge actions create these files from the NAS-mounted legacy templates without deleting or modifying the source templates. CF12 retains independent CF1 and CF2 domain pools; CFU retains independent CF5X, CF6X, and CF7X domain pools. Both profiles use the existing `ipv60` pool and a native Xray `roundRobin` balancer across all six nodes. Domain-only rotations update one group while preserving the other groups and the active exit IP. G profiles and their `ipv6` pool are unchanged.
+
+Merged profiles read their domain candidate lists and per-group rotation interval from the existing `settings.yaml` sections named `cf1`, `cf2`, `cf5x`, `cf6x`, and `cf7x`. These sections remain external NAS configuration and are not overwritten by the image.
+
+
 The current flat VLESS outbound format is supported: `settings.address`, `settings.port`, `settings.email`, `settings.id`, and `settings.encryption` are stored directly under `settings`. XMan changes only `settings.address` to the selected pool IP; it preserves the template's TLS, WebSocket, mux, identity, and encryption settings. Legacy VLESS/VMess `settings.vnext` templates remain supported during migration. For legacy WebSocket+TLS templates only, the existing HTTP/1.1 ALPN workaround remains in effect. The flat VLESS format does not have ALPN injected by XMan.
 
 Templates are external NAS-mounted files, not committed source files. Update each active `config_*.json` template on the NAS to the flat VLESS format before switching production templates to it.
@@ -58,8 +70,8 @@ These rules are currently fixed in code; the example YAML does not expose routin
 - `app/main.py`: FastAPI management endpoints, startup discovery of `config_<name>.json` templates, bootstrap, health checks, and rotation scheduler.
 - `app/core/pool.py`: read-only legacy JSON pool snapshots plus a separate feedback overlay.
 - `app/core/selector.py`: weighted candidate selection.
-- `app/core/runtime_state.py`: persisted active-family/IP state.
-- `app/proxy/config_builder.py`: generates HTTP and SOCKS5 inbounds and fixed routing rules from the selected outbound template.
+- `app/core/runtime_state.py`: persisted active-family/IP state and per-config domain-group selections.
+- `app/proxy/config_builder.py`: generates HTTP/SOCKS5 inbounds, per-outbound domain settings, and optional Round Robin balancers.
 - `app/services/xray_process.py`: Xray process supervision, config testing, proxy verification, and rollback.
 - `app/services/geo_manager.py`: validates locally provisioned GeoIP/GeoSite files.
 - `app/web/index.html`: browser dashboard for status and manual pool rotation.
