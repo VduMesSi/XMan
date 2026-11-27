@@ -121,24 +121,27 @@ function syncOutboundFields(template){
  }
 }
 function setXhttp(template){
- const stream=template.streamSettings||{},hasXhttp=Object.prototype.hasOwnProperty.call(stream,"xhttpSettings")&&stream.xhttpSettings&&typeof stream.xhttpSettings==="object";
- $("xhttp-panel").hidden=!hasXhttp;
- const x=hasXhttp?stream.xhttpSettings:{};
- $("xh-path").value=x.path||"";$("xh-host").value=x.host||"";$("xh-mode").value=x.mode||"";
- put("xh-extra",x.extra||{});
+ const stream=template.streamSettings||{},x=stream.xhttpSettings;
+ const hasXhttp=Object.prototype.hasOwnProperty.call(stream,"xhttpSettings")&&x&&typeof x==="object"&&!Array.isArray(x);
+ const enabled=stream.network==="xhttp"||stream.network==="splithttp"||hasXhttp;
+ $("xhttp-panel").hidden=!enabled;
+ const value=hasXhttp?x:{};
+ $("xh-path").value=value.path||"";$("xh-host").value=value.host||"";$("xh-mode").value=value.mode||"";
+ put("xh-extra",value.extra||{});
 }
 function collect(){
  const template=parse("template");syncOutboundFields(template);const stream=template.streamSettings||{};
  const xhttpEnabled=!$("xhttp-panel").hidden;
  const path=xhttpEnabled?$("xh-path").value:"",host=xhttpEnabled?$("xh-host").value:"",mode=xhttpEnabled?$("xh-mode").value:"",extra=xhttpEnabled?parse("xh-extra"):{};
  if(!extra||typeof extra!=="object"||Array.isArray(extra))throw Error("xhttpSettings.extra 必须是 JSON 对象");
- if(xhttpEnabled&&(Object.prototype.hasOwnProperty.call(stream,"xhttpSettings")||path||host||mode||Object.keys(extra).length)){
-  const x={...(stream.xhttpSettings||{})};
+ if(xhttpEnabled&&(stream.network==="xhttp"||stream.network==="splithttp"||Object.prototype.hasOwnProperty.call(stream,"xhttpSettings")||path||host||mode||Object.keys(extra).length)){
+  const current=stream.xhttpSettings&&typeof stream.xhttpSettings==="object"&&!Array.isArray(stream.xhttpSettings)?stream.xhttpSettings:{};
+  const x={...current};
   if(path)x.path=path;else delete x.path;
   if(host)x.host=host;else delete x.host;
   if(mode)x.mode=mode;else delete x.mode;
   if(Object.keys(extra).length)x.extra=extra;else delete x.extra;
-  if(Object.keys(x).length)stream.xhttpSettings=x;else delete stream.xhttpSettings;
+  stream.xhttpSettings=x;
   template.streamSettings=stream;
  }
  return {key:loadedKey,log:parse("log"),dns:parse("dns"),inbounds:parse("inbounds"),routing:parse("routing"),proxy_template:template,other_outbounds:parse("others"),other_root:otherRoot};
@@ -218,6 +221,12 @@ $("files").addEventListener("change",()=>{if(!$("files").value)return;const sele
 $("save").onclick=()=>save().catch(e=>status(e.message,"error"));
 $("saveas").onclick=()=>saveAs().catch(e=>status(e.message,"error"));
 
-$("template").addEventListener("change",()=>{try{const t=parse("template");setOutboundFields(t);setXhttp(t)}catch{}});
+// Keep the raw JSON editor and structured fields synchronized. A valid JSON edit is authoritative.
+$("template").addEventListener("input",()=>{try{const t=parse("template");setOutboundFields(t);setXhttp(t)}catch{}});
+$("ob-network").addEventListener("input",()=>{
+ const stream={network:$("ob-network").value.trim()};
+ let existing={};try{existing=parse("template").streamSettings||{}}catch{}
+ $("xhttp-panel").hidden=!(["xhttp","splithttp"].includes(stream.network)||!!existing.xhttpSettings);
+});
 (async()=>{try{await loadSourceDefaults();}catch(e){status(e.message,"error");}try{await refreshFiles();}catch(e){status(e.message,"error");}})();
 </script></body></html>
