@@ -140,10 +140,24 @@ def _build(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="代理模板必须包含 tag")
     # XMan has exactly six managed proxy nodes; every node is a deep copy of
     # the first template and differs only by its deterministic tag.
+    if key == "cf12":
+        node_tags = [
+            *(f"cf12-cf1-{index}" for index in range(1, 4)),
+            *(f"cf12-cf2-{index}" for index in range(1, 4)),
+        ]
+    elif key == "cfu":
+        node_tags = [
+            "cfu-5x-1", "cfu-5x-2",
+            "cfu-6x-1", "cfu-6x-2",
+            "cfu-7x-1", "cfu-7x-2",
+        ]
+    else:
+        node_tags = [f"proxy-{index}" for index in range(1, 7)]
+
     nodes = []
-    for index in range(1, 7):
+    for tag in node_tags:
         node = copy.deepcopy(template)
-        node["tag"] = f"proxy-{index}"
+        node["tag"] = tag
         nodes.append(node)
     tags = [x.get("tag") for x in others if isinstance(x.get("tag"), str)]
     generated_tags = [x["tag"] for x in nodes]
