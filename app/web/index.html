@@ -18,7 +18,7 @@ h2{font-size:16px;margin:0}.config-list{display:flex;flex-wrap:wrap;gap:9px}
 .config-list button{margin:0}.config-list button.selected{background:#0f766e}
 .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .ip-list{display:flex;flex-wrap:wrap;gap:6px}
-.ip-chip{font-size:13px;font-weight:600;background:#1e3a5f;color:#bfdbfe;padding:5px 8px;border-radius:6px;overflow-wrap:anywhere}
+.ip-chip{font-size:13px;font-weight:600;background:#1e3a5f;color:#bfdbfe;padding:5px 8px;border-radius:6px;overflow-wrap:anywhere}.ip-chip button{margin-left:6px;padding:2px 6px;border-radius:5px;background:#334155;font-size:11px;line-height:1.4}
 .domain-list{display:flex;flex-direction:column;gap:12px}.domain-family-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
 .domain-item{background:#101b2d;border:1px solid #29384e;border-radius:9px;padding:11px;min-width:0}
 .domain-key{font-weight:650;color:#cbd5e1;margin-bottom:7px}
@@ -156,6 +156,15 @@ function renderDomainList(configs){
   container.appendChild(row);
  });
 }
+async function rotateNode(configKey,nodeTag,button){
+ button.disabled=true;button.textContent="…";
+ try{
+  await api("/api/v1/configs/"+encodeURIComponent(configKey)+"/nodes/"+encodeURIComponent(nodeTag)+"/rotate",{method:"POST"});
+  await refresh();
+ }catch(error){$("action").textContent="节点 IP 刷新失败："+error.message;}
+ finally{button.disabled=false;button.textContent="↻";}
+}
+
 async function rotateDomainGroup(configKey,groupKey,button){
  button.disabled=true;button.textContent="轮换中…";
  try{
@@ -191,7 +200,11 @@ async function refresh(){
   const runtimeNodes=active.node_ips&&typeof active.node_ips==="object"&&Object.keys(active.node_ips).length
    ?Object.entries(active.node_ips):runtimeIps.map((ip,index)=>["node-"+(index+1),ip]);
   const ipContainer=$("active-ip");ipContainer.replaceChildren();
-  if(runtimeNodes.length)runtimeNodes.forEach(([tag,ip])=>{const chip=document.createElement("span");chip.className="ip-chip";chip.textContent=tag+" · "+ip;ipContainer.appendChild(chip);});
+  if(runtimeNodes.length)runtimeNodes.forEach(([tag,ip])=>{
+   const chip=document.createElement("span");chip.className="ip-chip";chip.append(document.createTextNode(tag+" · "+ip));
+   if(active.config_key){const button=document.createElement("button");button.type="button";button.textContent="↻";button.title="仅轮换此节点 IP";button.onclick=()=>rotateNode(active.config_key,tag,button);chip.appendChild(button);}
+   ipContainer.appendChild(chip);
+  });
   else ipContainer.textContent="暂无运行节点";
   $("active-family").textContent=(active.active_family||"—")+" · "+(active.config_key||"未选择配置");
   const updated=Number(active.ip_updated_at||active.updated_at);
