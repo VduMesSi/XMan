@@ -29,7 +29,7 @@ textarea{min-height:220px;resize:vertical;line-height:1.5}.small textarea{min-he
 @media(max-width:720px){.grid,.xhttp{grid-template-columns:1fr}body{padding:18px 14px}}
 </style></head><body>
 <header><h1>Xray Manager</h1><nav class="page-tabs"><a class="page-tab" href="/">Dashboard</a><a class="page-tab active" href="/config">Config Manager</a></nav><div class="header-actions" aria-hidden="true"><span class="status-line ok">已连接</span><button class="secondary" type="button" tabindex="-1">Token</button></div></header>
-<p class="access-hint">编辑完整 Xray 配置。选择配置文件后自动载入；代理节点 tag 自动生成为 proxy-1 至 proxy-6，address 由运行时自动轮换。</p>
+<p class="access-hint">编辑完整 Xray 配置。选择配置文件后自动载入；节点标签按配置自动生成：CF12 为 CF1/CF2 各 3 个，CFU 为 5X/6X/7X 各 2 个；其他配置保留六节点。address 由运行时自动轮换。</p>
 <section class="card">
 <h2>公共 Source JSON</h2>
 <p class="hint">点击方块查看或编辑对应公共配置；保存会直接更新 source 目录中的 JSON 文件。</p>
@@ -47,17 +47,22 @@ textarea{min-height:220px;resize:vertical;line-height:1.5}.small textarea{min-he
 </div>
 </section>
 <div class="actions">
+<button id="merge-cf12" class="secondary" type="button">从 CF1 前3 + CF2 前3 合并 CF12</button>
+<button id="merge-cfu" class="secondary" type="button">从 CF5X/6X/7X 各取前2节点合并 CFU</button>
 <select id="files" style="max-width:260px"><option value="">选择配置文件</option></select>
 <button id="save">Save</button><button id="saveas" class="secondary">Save As</button>
 </div><div id="status" class="status"></div>
 <div id="source-json-fields" class="grid" hidden>
+
 <textarea id="log" spellcheck="false"></textarea>
 <textarea id="dns" spellcheck="false"></textarea>
 <textarea id="inbounds" spellcheck="false"></textarea>
 <textarea id="routing" spellcheck="false"></textarea>
 </div>
 <section class="card"><h2>Outbounds · 单节点模板</h2>
-<p class="hint">只编辑第一组代理节点。其他非代理 outbound（如 direct / block）单独保留。保存时自动复制成六组。</p>
+<p class="hint">下方 JSON 保留六个节点各自的 UUID、端口、传输参数等差异；上方可视化字段只编辑第一个节点。</p>
+<div><label>六节点完整 JSON（高级编辑）</label><textarea id="proxy-nodes" spellcheck="false" style="min-height:280px"></textarea></div>
+<p class="hint">可视化字段编辑第一个节点；六节点 JSON 保留其余节点的独立参数。其他非代理 outbound（如 direct / block）单独保留。保存时按 CF12/CFU 的系列规则生成节点标签。</p>
 <div class="grid">
 <div><label>代理 outbound 模板（完整 JSON）</label><textarea id="template" spellcheck="false"></textarea></div>
 <div><label>非代理 outbounds（JSON 数组）</label><textarea id="others" spellcheck="false"></textarea></div>
@@ -144,7 +149,10 @@ function collect(){
   stream.xhttpSettings=x;
   template.streamSettings=stream;
  }
- return {key:loadedKey,log:parse("log"),dns:parse("dns"),inbounds:parse("inbounds"),routing:parse("routing"),proxy_template:template,other_outbounds:parse("others"),other_root:otherRoot};
+ const nodes=parse("proxy-nodes");
+ if(!Array.isArray(nodes)||nodes.length!==6)throw Error("六节点 JSON 必须包含六个 outbound");
+ nodes[0]=template;
+ return {key:loadedKey,log:parse("log"),dns:parse("dns"),inbounds:parse("inbounds"),routing:parse("routing"),proxy_template:template,proxy_nodes:nodes,other_outbounds:parse("others"),other_root:otherRoot};
 }
 const sourceValues={};let activeSource="";
 function renderSourceTiles(errors={}){
@@ -197,8 +205,8 @@ async function refreshFiles(){
 async function load(){
  const key=$("files").value;if(!key)throw Error("请先选择配置文件");
  const d=await api("/api/v1/config-editor/files/"+encodeURIComponent(key));loadedKey=d.key;otherRoot=d.other_root||{};$("files").value=loadedKey;
- put("log",d.log);put("dns",d.dns);put("inbounds",d.inbounds);put("routing",d.routing);put("template",d.proxy_template);put("others",d.other_outbounds);setOutboundFields(d.proxy_template);setXhttp(d.proxy_template);
- status("已载入 "+key+"；识别到 "+d.proxy_count+" 个代理 outbound，编辑器仅载入第一组模板。","ok");
+ put("log",d.log);put("dns",d.dns);put("inbounds",d.inbounds);put("routing",d.routing);put("template",d.proxy_template);const nodeSet=(d.proxy_nodes||[d.proxy_template]).slice(0,6);while(nodeSet.length<6)nodeSet.push(JSON.parse(JSON.stringify(d.proxy_template)));put("proxy-nodes",nodeSet);put("others",d.other_outbounds);setOutboundFields(d.proxy_template);setXhttp(d.proxy_template);
+ status("已载入 "+key+"；识别到 "+d.proxy_count+" 个代理 outbound，六节点参数已保留；可视化字段编辑第一个节点。","ok");
 }
 async function save(){
  if(!loadedKey)throw Error("请先 Load 配置；新配置请使用 Save As");
@@ -218,6 +226,17 @@ async function saveAs(){
  status("另存成功："+d.filename+"；Dashboard 可发现此配置。","ok");
 }
 $("files").addEventListener("change",()=>{if(!$("files").value)return;const select=$("files");select.disabled=true;load().catch(e=>status(e.message,"error")).finally(()=>{select.disabled=false;});});
+async function mergeCloudflare(target,button){
+ button.disabled=true;status("正在读取旧配置并合并 "+target.toUpperCase()+"…");
+ try{
+  const result=await api("/api/v1/config-editor/merge-cloudflare",{method:"POST",body:JSON.stringify({target})});
+  await refreshFiles();$("files").value=result.key;await load();
+  status("合并成功："+result.filename+"；保留 "+result.proxy_count+" 个独立节点。旧配置未删除。","ok");
+ }catch(error){status("合并失败："+error.message,"error");}
+ finally{button.disabled=false;}
+}
+$("merge-cf12").onclick=()=>mergeCloudflare("cf12",$("merge-cf12"));
+$("merge-cfu").onclick=()=>mergeCloudflare("cfu",$("merge-cfu"));
 $("save").onclick=()=>save().catch(e=>status(e.message,"error"));
 $("saveas").onclick=()=>saveAs().catch(e=>status(e.message,"error"));
 

@@ -40,6 +40,9 @@ def build_runtime_config(
     base: dict[str, Any], exit_ip: str, bind_host: str,
     http_port: int, socks_port: int,
     http_user: str, http_password: str, domain: str | None = None,
+    domain_by_tag: dict[str, str] | None = None,
+    balancer_tag: str | None = None,
+    balancer_selector: list[str] | None = None,
 ) -> dict[str, Any]:
     """Clone the template, patch its proxy address/domain, and add LAN inbounds."""
     config = copy.deepcopy(base)
@@ -64,7 +67,8 @@ def build_runtime_config(
                     value = xhttp_settings.get(field)
                     if value is not None and not isinstance(value, str):
                         raise ConfigError(f"xhttpSettings.{field} must be a string")
-        if domain is not None:
+        outbound_domain = (domain_by_tag or {}).get(str(outbound.get("tag", "")), domain)
+        if outbound_domain is not None:
             stream_settings = outbound.get("streamSettings")
             if not isinstance(stream_settings, dict):
                 raise ConfigError("domain rotation requires streamSettings")
@@ -73,24 +77,24 @@ def build_runtime_config(
             tls_settings = stream_settings.get("tlsSettings")
             if not isinstance(tls_settings, dict) or "serverName" not in tls_settings:
                 raise ConfigError("domain rotation requires tlsSettings.serverName")
-            tls_settings["serverName"] = domain
+            tls_settings["serverName"] = outbound_domain
             network = stream_settings.get("network")
             if network == "ws":
                 ws_settings = stream_settings.get("wsSettings")
                 if not isinstance(ws_settings, dict):
                     raise ConfigError("domain rotation requires wsSettings")
                 if "host" in ws_settings:
-                    ws_settings["host"] = domain
+                    ws_settings["host"] = outbound_domain
                 else:
                     headers = ws_settings.get("headers")
                     if not isinstance(headers, dict) or "Host" not in headers:
                         raise ConfigError("domain rotation requires wsSettings.host or wsSettings.headers.Host")
-                    headers["Host"] = domain
+                    headers["Host"] = outbound_domain
             elif network in ("xhttp", "splithttp"):
                 xhttp_settings = stream_settings.get("xhttpSettings")
                 if not isinstance(xhttp_settings, dict):
                     raise ConfigError("domain rotation requires xhttpSettings")
-                xhttp_settings["host"] = domain
+                xhttp_settings["host"] = outbound_domain
             else:
                 raise ConfigError("domain rotation supports TLS WebSocket or XHTTP outbound")
         nodes = settings.get("vnext")
@@ -164,4 +168,52 @@ def build_runtime_config(
     tags = {item.get("tag") for item in outbounds if isinstance(item, dict)}
     if "direct" not in tags:
         config.setdefault("outbounds", []).append({"tag": "direct", "protocol": "freedom", "settings": {}})
+
+    if balancer_tag:
+        selectors = balancer_selector or []
+        if not selectors:
+            raise ConfigError("balancer_selector must contain at least one outbound tag prefix")
+        matched = [item for item in proxy_items
+                   if any(str(item.get("tag", "")).startswith(prefix) for prefix in selectors)]
+        if len(matched) < 2:
+            raise ConfigError(f"balancer {balancer_tag} requires at least two matching proxy outbounds")
+        routing = config.get("routing")
+        if not isinstance(routing, dict):
+            routing = {}
+            config["routing"] = routing
+        balancers = routing.get("balancers", [])
+        if not isinstance(balancers, list):
+            raise ConfigError("routing.balancers must be an array")
+        balancers = [item for item in balancers
+                     if not (isinstance(item, dict) and item.get("tag") == balancer_tag)]
+        balancers.append({
+            "tag": balancer_tag,
+            "selector": selectors,
+            "strategy": {"type": "roundRobin"},
+        })
+        routing["balancers"] = balancers
+        rules = routing.get("rules", [])
+        if not isinstance(rules, list):
+            raise ConfigError("routing.rules must be an array")
+        proxy_tags = {str(item.get("tag")) for item in proxy_items if item.get("tag")}
+        rewritten = False
+        for rule in rules:
+            if not isinstance(rule, dict):
+                continue
+            target = rule.get("outboundTag")
+            if rule.get("balancerTag") == balancer_tag:
+                rewritten = True
+            elif target in proxy_tags or (isinstance(target, str) and
+                                           (target.startswith("proxy-") or target.startswith("cf12-")
+                                            or target.startswith("cfu-"))):
+                rule.pop("outboundTag", None)
+                rule["balancerTag"] = balancer_tag
+                rewritten = True
+        if not rewritten:
+            rules.append({
+                "type": "field",
+                "network": "tcp,udp",
+                "balancerTag": balancer_tag,
+            })
+        routing["rules"] = rules
     return config

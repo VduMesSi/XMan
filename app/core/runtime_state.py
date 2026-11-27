@@ -31,8 +31,16 @@ class RuntimeState:
             value = self._data.get("selected_config")
             return value if isinstance(value, str) and value else None
 
+    def get_domain_states(self, config_key: str) -> dict[str, str]:
+        with self._lock:
+            all_states = self._data.get("domain_states", {})
+            states = all_states.get(config_key, {}) if isinstance(all_states, dict) else {}
+            return {str(key): str(value) for key, value in states.items()
+                    if isinstance(key, str) and isinstance(value, str)} if isinstance(states, dict) else {}
+
     def set_active(self, family: str, ip: str, config_path: str, config_key: str,
-                   domain: str | None = None) -> None:
+                   domain: str | None = None,
+                   domain_states: dict[str, str] | None = None) -> None:
         if not isinstance(config_key, str) or not config_key:
             raise ValueError("config_key must be a non-empty string")
         if family not in ("ipv60", "ipv6"):
@@ -54,6 +62,13 @@ class RuntimeState:
                 self._data["active_domain"] = domain
                 if previous_domain != domain or previous_config != config_key:
                     self._data["domain_updated_at"] = time.time()
+            if domain_states is not None:
+                all_states = self._data.setdefault("domain_states", {})
+                if not isinstance(all_states, dict):
+                    all_states = {}
+                    self._data["domain_states"] = all_states
+                all_states[config_key] = {str(key): str(value) for key, value in domain_states.items()}
+                self._data["active_domains"] = dict(all_states[config_key])
             self._data.update({
                 "active_family": family, "active_ip": ip,
                 "config_path": config_path, "config_key": config_key,

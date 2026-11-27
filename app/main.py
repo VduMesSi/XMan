@@ -86,6 +86,21 @@ class Manager:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
         return data if isinstance(data, dict) else {}
 
+    def reload_settings(self) -> None:
+        """Reload the mounted settings.yaml so dashboard refresh sees external edits."""
+        path = Path(os.getenv("XMAN_SETTINGS", "/opt/xray-manager/config/settings.yaml"))
+        if not path.exists():
+            path = Path("/opt/xray-manager/config/settings.example.yaml")
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
+            if not isinstance(data, dict):
+                raise ValueError("settings root must be a YAML mapping")
+        except (OSError, yaml.YAMLError, ValueError) as exc:
+            log.error("Could not reload settings from %s; keeping last valid settings: %s", path, exc)
+            return
+        self.settings = data
+        log.info("Reloaded settings from %s", path)
+
     def domains_for(self, config_key: str | None) -> list[str]:
         """Read and validate the optional domain list for the active config key."""
         if not config_key:
@@ -107,6 +122,100 @@ class Manager:
                     and domain not in domains):
                 domains.append(domain)
         return domains
+
+    @staticmethod
+    def _valid_domain_list(raw_domains: Any, label: str) -> list[str]:
+        if not isinstance(raw_domains, list):
+            log.warning("Ignoring invalid %s.domains: expected a list", label)
+            return []
+        domains: list[str] = []
+        for raw in raw_domains:
+            if not isinstance(raw, str):
+                continue
+            domain = raw.strip().lower().rstrip(".")
+            if (domain and len(domain) <= 253
+                    and re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain)
+                    and domain not in domains):
+                domains.append(domain)
+        return domains
+
+    def domain_groups_for(self, config_key: str) -> list[dict[str, Any]]:
+        """Return independently rotating domain groups for merged CF configs."""
+        if config_key == "cf12":
+            specs = (("cf1", "cf12-cf1-"), ("cf2", "cf12-cf2-"))
+        elif config_key == "cfu":
+            specs = (("cf5x", "cfu-5x-"), ("cf6x", "cfu-6x-"), ("cf7x", "cfu-7x-"))
+        else:
+            return []
+        groups: list[dict[str, Any]] = []
+        for key, prefix in specs:
+            section = self.settings.get(key, {})
+            if not isinstance(section, dict):
+                continue
+            domains = self._valid_domain_list(section.get("domains", []), key)
+            if domains:
+                groups.append({"key": key, "prefix": prefix, "domains": domains})
+        return groups
+
+    def domain_rotation_delay_for_group(self, group_key: str) -> float:
+        section = self.settings.get(group_key, {})
+        raw = section.get("domain_rotation_hours", [3, 6]) if isinstance(section, dict) else [3, 6]
+        try:
+            minimum, maximum = float(raw[0]), float(raw[1])
+            if not (0.25 <= minimum <= maximum <= 24):
+                raise ValueError
+        except (TypeError, ValueError, IndexError, KeyError):
+            log.warning("Invalid %s.domain_rotation_hours; using 3–6 hours", group_key)
+            minimum, maximum = 3.0, 6.0
+        return random.uniform(minimum * 3600, maximum * 3600)
+
+    def _merged_domain_map(self, config_key: str, base: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+        groups = self.domain_groups_for(config_key)
+        saved = self.state.get_domain_states(config_key)
+        by_tag: dict[str, str] = {}
+        selected: dict[str, str] = {}
+        tags = [str(item.get("tag", "")) for item in base.get("outbounds", [])
+                if isinstance(item, dict)]
+        for group in groups:
+            key, prefix, domains = group["key"], group["prefix"], group["domains"]
+            current = saved.get(key)
+            if not current:
+                current = self._choose_from_domains(domains)
+            if not current:
+                continue
+            selected[key] = current
+            for tag in tags:
+                if tag.startswith(prefix):
+                    by_tag[tag] = current
+        return by_tag, selected
+
+    @staticmethod
+    def _choose_from_domains(domains: list[str], current: str | None = None) -> str | None:
+        if not domains:
+            return None
+        choices = [item for item in domains if item != current] or domains
+        return random.choice(choices)
+
+    def _validate_merged_template(self, config_key: str, base: dict[str, Any]) -> None:
+        if config_key not in ("cf12", "cfu"):
+            return
+        expected = ({"cf12-cf1-": 3, "cf12-cf2-": 3} if config_key == "cf12"
+                    else {"cfu-5x-": 2, "cfu-6x-": 2, "cfu-7x-": 2})
+        proxy_tags = [str(item.get("tag", "")) for item in base.get("outbounds", [])
+                      if isinstance(item, dict) and item.get("protocol") in ("vless", "vmess")]
+        if len(proxy_tags) != 6:
+            raise RuntimeError(f"{config_key} requires exactly six proxy outbounds; found {len(proxy_tags)}")
+        for prefix, count in expected.items():
+            actual = sum(tag.startswith(prefix) for tag in proxy_tags)
+            if actual != count:
+                raise RuntimeError(f"{config_key} requires {count} nodes with tag prefix {prefix}; found {actual}")
+
+    def _balancer_options(self, config_key: str) -> tuple[str | None, list[str] | None]:
+        if config_key == "cf12":
+            return "cf12-balancer", ["cf12-"]
+        if config_key == "cfu":
+            return "cfu-balancer", ["cfu-"]
+        return None, None
 
     def next_domain_rotation_delay(self, config_key: str) -> float:
         section = self.settings.get(config_key, {})
@@ -284,7 +393,8 @@ class Manager:
                        3600), 6 * 3600)
 
     def refresh_configs(self) -> None:
-        """Re-scan config_*.json so files saved by the Config editor appear immediately."""
+        """Reload settings.yaml and re-scan config_*.json for dashboard/API refreshes."""
+        self.reload_settings()
         self.configs = discover_config_files(self.config_dir)
 
     def list_configs(self) -> dict[str, Any]:
@@ -301,7 +411,11 @@ class Manager:
                  "selected": key == selected,
                  "active": key == active.get("config_key"),
                  "current_domain": active.get("active_domain") if key == active.get("config_key") else None,
-                 "domains": self.domains_for(key)}
+                 "domains": self.domains_for(key),
+                 "domain_groups": [
+                     {**group, "current_domain": self.state.get_domain_states(key).get(group["key"])}
+                     for group in self.domain_groups_for(key)
+                 ]}
                 for key, (family, path) in self.configs.items()
             ],
         }
@@ -357,6 +471,7 @@ class Manager:
                 if not base_path.is_file():
                     raise FileNotFoundError(f"Missing {config_key} VLESS/VMess template: {base_path}")
                 base = json.loads(base_path.read_text(encoding="utf-8"))
+                self._validate_merged_template(config_key, base)
                 proxy = self.settings.get("proxy", {})
                 auth = self.settings.get("credentials", {})
                 required = ("http_user", "http_password")
@@ -366,17 +481,30 @@ class Manager:
                     raise RuntimeError("Set unique HTTP proxy credentials; CHANGE_ME placeholders are rejected")
                 def secret(key: str) -> str:
                     return os.getenv("XMAN_" + key.upper()) or str(auth[key])
-                domains = self.domains_for(config_key)
-                current_domain = active.get("active_domain") if active.get("config_key") == config_key else None
-                domain = (self._choose_domain(config_key, current_domain) if rotate_domain
-                          else current_domain if current_domain in domains else self._choose_domain(config_key))
+                domain_groups = self.domain_groups_for(config_key)
+                domain_states: dict[str, str] = {}
+                domain_by_tag: dict[str, str] = {}
+                domain = None
+                if domain_groups:
+                    domain_by_tag, domain_states = self._merged_domain_map(config_key, base)
+                else:
+                    domains = self.domains_for(config_key)
+                    current_domain = active.get("active_domain") if active.get("config_key") == config_key else None
+                    domain = (self._choose_domain(config_key, current_domain) if rotate_domain
+                              else current_domain if current_domain in domains else self._choose_domain(config_key))
+                balancer_tag, balancer_selector = self._balancer_options(config_key)
                 built = build_runtime_config(
                     base, ip, str(proxy.get("listen_host", "0.0.0.0")),
                     int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
                     secret("http_user"), secret("http_password"), domain=domain,
+                    domain_by_tag=domain_by_tag or None,
+                    balancer_tag=balancer_tag, balancer_selector=balancer_selector,
                 )
                 built_proxies = [item for item in built.get("outbounds", [])
-                                 if isinstance(item, dict) and item.get("tag", "").startswith("proxy-")]
+                                 if isinstance(item, dict) and item.get("tag") and
+                                 (item.get("tag", "").startswith("proxy-")
+                                  or item.get("tag", "").startswith("cf12-")
+                                  or item.get("tag", "").startswith("cfu-"))]
                 first_stream = built_proxies[0].get("streamSettings", {}) if built_proxies else {}
                 transport = first_stream.get("network", "unknown") if isinstance(first_stream, dict) else "unknown"
                 xhttp = first_stream.get("xhttpSettings", {}) if isinstance(first_stream, dict) else {}
@@ -393,25 +521,28 @@ class Manager:
                     if not self.wan_alive():
                         last_error = "WAN unavailable during proxy verification; candidate not penalized"
                         break
-                    if domain is None:
+                    if domain is None and not domain_groups:
                         self.pools.mark_result(family, ip, False)
                     else:
-                        log.warning("Proxy verification failed with domain %s; not penalizing exit IP", domain)
+                        log.warning("Proxy verification failed with domain selection %s; not penalizing exit IP",
+                                    domain_states or domain)
                     last_error = "proxy end-to-end verification failed"
                     continue
-                self.state.set_active(family, ip, str(self.xray.config_path), config_key, domain=domain)
+                self.state.set_active(family, ip, str(self.xray.config_path), config_key, domain=domain,
+                                      domain_states=domain_states if domain_groups else None)
                 log.info("Config activation succeeded: key=%s file=%s transport=%s xhttp_path=%s domain=%s exit_ip=%s",
                          config_key, base_path.name, transport,
                          xhttp.get("path") if isinstance(xhttp, dict) else None, domain, ip)
                 self.pools.mark_result(family, ip, True)
                 return {"ok": True, "family": family, "config": config_key, "ip": ip,
-                        "domain": domain, "xray": self.xray.status()}
+                        "domain": domain, "domains": domain_states, "xray": self.xray.status()}
             raise RuntimeError(last_error)
         finally:
             self._rotation_lock.release()
 
-    def rotate_domain(self, config_key: str) -> dict[str, Any]:
-        """Rotate TLS SNI and the transport-specific host while keeping the active exit IP."""
+    def rotate_domain(self, config_key: str, group_key: str | None = None) -> dict[str, Any]:
+        """Rotate one domain group (or the legacy config domain) without changing the exit IP."""
+        self.reload_settings()
         if config_key not in self.configs:
             raise ValueError(f"unknown config: {config_key}")
         if not self._rotation_lock.acquire(blocking=False):
@@ -420,18 +551,11 @@ class Manager:
             active = self.state.get()
             if active.get("config_key") != config_key or not active.get("active_ip"):
                 raise RuntimeError("active config changed; domain rotation skipped")
-            domains = self.domains_for(config_key)
-            if len(domains) < 2:
-                return {"ok": True, "config": config_key, "domain": active.get("active_domain"),
-                        "skipped": "fewer than two configured domains"}
-            current = active.get("active_domain")
-            domain = self._choose_domain(config_key, current)
-            if not domain or domain == current:
-                return {"ok": True, "config": config_key, "domain": current, "skipped": "no alternate domain"}
             base_path = self.configs[config_key][1]
             if not base_path.is_file():
                 raise FileNotFoundError(f"Missing {config_key} template: {base_path}")
             base = json.loads(base_path.read_text(encoding="utf-8"))
+            self._validate_merged_template(config_key, base)
             proxy = self.settings.get("proxy", {})
             auth = self.settings.get("credentials", {})
             required = ("http_user", "http_password")
@@ -441,20 +565,62 @@ class Manager:
                 raise RuntimeError("Set unique HTTP proxy credentials; CHANGE_ME placeholders are rejected")
             def secret(key: str) -> str:
                 return os.getenv("XMAN_" + key.upper()) or str(auth[key])
+
+            groups = self.domain_groups_for(config_key)
+            domain_states: dict[str, str] = {}
+            domain_by_tag: dict[str, str] = {}
+            domain = None
+            if groups:
+                saved = self.state.get_domain_states(config_key)
+                known = {group["key"] for group in groups}
+                if group_key is not None and group_key not in known:
+                    raise ValueError(f"unknown domain group: {group_key}")
+                for group in groups:
+                    key, prefix, domains = group["key"], group["prefix"], group["domains"]
+                    current = saved.get(key)
+                    if not current:
+                        current = self._choose_from_domains(domains)
+                    if key == group_key or group_key is None:
+                        if current not in domains:
+                            current = self._choose_from_domains(domains)
+                        if len(domains) > 1:
+                            current = self._choose_from_domains(domains, current)
+                    if current:
+                        domain_states[key] = current
+                        for outbound in base.get("outbounds", []):
+                            if isinstance(outbound, dict) and str(outbound.get("tag", "")).startswith(prefix):
+                                domain_by_tag[str(outbound["tag"])] = current
+                if group_key is not None and group_key not in domain_states:
+                    raise RuntimeError(f"no valid domains configured for {group_key}")
+            else:
+                domains = self.domains_for(config_key)
+                if len(domains) < 2:
+                    return {"ok": True, "config": config_key, "domain": active.get("active_domain"),
+                            "skipped": "fewer than two configured domains"}
+                current = active.get("active_domain")
+                domain = self._choose_domain(config_key, current)
+                if not domain or domain == current:
+                    return {"ok": True, "config": config_key, "domain": current,
+                            "skipped": "no alternate domain"}
+
+            balancer_tag, balancer_selector = self._balancer_options(config_key)
             built = build_runtime_config(
                 base, str(active["active_ip"]), str(proxy.get("listen_host", "0.0.0.0")),
                 int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
                 secret("http_user"), secret("http_password"), domain=domain,
+                domain_by_tag=domain_by_tag or None,
+                balancer_tag=balancer_tag, balancer_selector=balancer_selector,
             )
             self.xray.apply(built)
             self.state.set_active(str(active["active_family"]), str(active["active_ip"]),
-                                  str(self.xray.config_path), config_key, domain=domain)
-            log.info("Rotated domain for %s: %s -> %s (IP unchanged)", config_key, current, domain)
-            return {"ok": True, "config": config_key, "ip": active["active_ip"],
-                    "domain": domain, "xray": self.xray.status()}
+                                  str(self.xray.config_path), config_key, domain=domain,
+                                  domain_states=domain_states if groups else None)
+            log.info("Rotated domain group for %s/%s; IP unchanged", config_key, group_key or "all")
+            return {"ok": True, "config": config_key, "group": group_key,
+                    "ip": active["active_ip"], "domain": domain,
+                    "domains": domain_states, "xray": self.xray.status()}
         finally:
             self._rotation_lock.release()
-
 
 manager = Manager()
 
@@ -475,42 +641,56 @@ async def rotation_scheduler() -> None:
         await asyncio.sleep(random.uniform(120, 240))
 
     next_rotation = time.monotonic() + manager.next_rotation_delay()
-    domain_config_key = manager.state.get_selected_config()
-    next_domain_rotation = (time.monotonic() + manager.next_domain_rotation_delay(domain_config_key)
-                            if domain_config_key in manager.configs
-                            and len(manager.domains_for(domain_config_key)) > 1 else None)
+    scheduled_config = manager.state.get_selected_config()
+    next_domain_rotations: dict[str, float] = {}
     next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
+
+    def reset_domain_schedule(config_key: str | None, now: float) -> dict[str, float]:
+        if config_key not in manager.configs:
+            return {}
+        groups = manager.domain_groups_for(config_key)
+        if groups:
+            return {group["key"]: now + manager.domain_rotation_delay_for_group(group["key"])
+                    for group in groups if len(group["domains"]) > 1}
+        return ({"__legacy__": now + manager.next_domain_rotation_delay(config_key)}
+                if len(manager.domains_for(config_key)) > 1 else {})
+
+    next_domain_rotations = reset_domain_schedule(scheduled_config, time.monotonic())
     while True:
         await asyncio.sleep(20)
         manager.refresh_configs()
         now = time.monotonic()
-        selected_for_domain = manager.state.get_selected_config()
-        if selected_for_domain not in manager.configs:
-            selected_for_domain = next(iter(manager.configs), None)
-        if selected_for_domain != domain_config_key:
-            domain_config_key = selected_for_domain
-            next_domain_rotation = (now + manager.next_domain_rotation_delay(domain_config_key)
-                                    if domain_config_key in manager.configs
-                                    and len(manager.domains_for(domain_config_key)) > 1 else None)
-        domain_due = next_domain_rotation is not None and now >= next_domain_rotation
-        ip_due = now >= next_rotation
-        if domain_due and not ip_due:
-            try:
-                if domain_config_key in manager.configs:
-                    await asyncio.to_thread(manager.rotate_domain, domain_config_key)
-                    next_domain_rotation = time.monotonic() + manager.next_domain_rotation_delay(domain_config_key)
-                else:
-                    next_domain_rotation = None
-            except Exception:
-                log.exception("Scheduled domain rotation failed; retrying after a short backoff")
-                next_domain_rotation = time.monotonic() + random.uniform(120, 300)
+        selected = manager.state.get_selected_config()
+        if selected not in manager.configs:
+            selected = next(iter(manager.configs), None)
+        if selected != scheduled_config:
+            scheduled_config = selected
+            next_domain_rotations = reset_domain_schedule(scheduled_config, now)
+
+        if scheduled_config in manager.configs:
+            for group_key, due_at in list(next_domain_rotations.items()):
+                if now < due_at:
+                    continue
+                try:
+                    if group_key == "__legacy__":
+                        await asyncio.to_thread(manager.rotate_domain, scheduled_config)
+                        next_domain_rotations[group_key] = time.monotonic() + manager.next_domain_rotation_delay(scheduled_config)
+                    else:
+                        await asyncio.to_thread(manager.rotate_domain, scheduled_config, group_key)
+                        next_domain_rotations[group_key] = time.monotonic() + manager.domain_rotation_delay_for_group(group_key)
+                except Exception:
+                    log.exception("Scheduled domain rotation failed for %s/%s; retrying after a short backoff",
+                                  scheduled_config, group_key)
+                    next_domain_rotations[group_key] = time.monotonic() + random.uniform(120, 300)
+
         if now >= next_health:
             try:
                 await asyncio.to_thread(manager.health_check)
             except Exception:
                 log.exception("Proxy health recovery failed")
             next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
-        if ip_due:
+
+        if now >= next_rotation:
             selected = manager.state.get_selected_config()
             if selected not in manager.configs:
                 selected = next(iter(manager.configs), None)
@@ -520,10 +700,9 @@ async def rotation_scheduler() -> None:
                 continue
             family = manager.configs[selected][0]
             try:
-                await asyncio.to_thread(manager.rotate, family, selected, domain_due)
+                # IP rotation preserves all current domain-group selections.
+                await asyncio.to_thread(manager.rotate, family, selected, False)
                 next_rotation = time.monotonic() + manager.next_rotation_delay()
-                if domain_due and selected == domain_config_key:
-                    next_domain_rotation = time.monotonic() + manager.next_domain_rotation_delay(domain_config_key)
             except Exception:
                 log.exception("Scheduled rotation failed; retrying after a short backoff")
                 next_rotation = time.monotonic() + random.uniform(120, 300)
@@ -617,6 +796,14 @@ async def configs() -> dict[str, Any]:
 async def activate_config(config_key: str) -> dict[str, Any]:
     try:
         return await asyncio.to_thread(manager.activate_config, config_key)
+    except (ValueError, LookupError, FileNotFoundError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/configs/{config_key}/domains/{group_key}/rotate", dependencies=[Depends(require_token)])
+async def rotate_config_domain(config_key: str, group_key: str) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(manager.rotate_domain, config_key, group_key)
     except (ValueError, LookupError, FileNotFoundError, RuntimeError, OSError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
