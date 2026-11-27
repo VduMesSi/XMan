@@ -1,6 +1,6 @@
 # Xray Manager
 
-NAS-hosted Xray management service: one Xray process and two client access methods sharing one active IPv6 exit IP.
+NAS-hosted Xray management service: one Xray process with HTTP/SOCKS5 access; every proxy outbound receives its own distinct IPv6 exit IP within the active config.
 
 ## Deployment
 

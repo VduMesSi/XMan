@@ -2,7 +2,7 @@
 
 ## Deployment model
 
-Xray Manager runs on the QNAP NAS as one management API/dashboard process supervising one Xray process. Both client access methods share one active IPv6 exit IP.
+Xray Manager runs on the QNAP NAS as one management API/dashboard process supervising one Xray process. Each proxy outbound in the active config receives a distinct IPv6 exit IP; HTTP and SOCKS5 clients share the same Xray runtime.
 
 The deployment is managed as one Docker Compose project in this repository, with two independent services and images:
 
@@ -46,7 +46,7 @@ Two merged Cloudflare profiles are supported:
 - `config_CF12.json` (`cf12`): six nodes, three copied from the first three proxy outbounds in each of the legacy CF1 and CF2 templates. Node tags are `cf12-cf1-1..3` and `cf12-cf2-1..3`.
 - `config_CFU.json` (`cfu`): six nodes, two copied from each of the legacy CF5X, CF6X, and CF7X templates. Node tags are `cfu-5x-1..2`, `cfu-6x-1..2`, and `cfu-7x-1..2`.
 
-The Config Manager merge actions create these files from the NAS-mounted legacy templates without deleting or modifying the source templates. CF12 retains independent CF1 and CF2 domain pools; CFU retains independent CF5X, CF6X, and CF7X domain pools. Both profiles use the existing `ipv60` pool and a native Xray `roundRobin` balancer across all six nodes. Domain-only rotations update one group while preserving the other groups and the active exit IP. G profiles and their `ipv6` pool are unchanged.
+The Config Manager merge actions create these files from the NAS-mounted legacy templates without deleting or modifying the source templates. CF12 retains independent CF1 and CF2 domain pools; CFU retains independent CF5X, CF6X, and CF7X domain pools. Both profiles use the existing `ipv60` pool and a native Xray `roundRobin` balancer across all six nodes. Each proxy outbound is allocated a distinct candidate from the selected pool; duplicates within one config are rejected, while different configs may reuse an IP. Every candidate is checked individually with TCP/443 before activation. Scheduled IP rotation replaces one outbound at a time, and the dashboard exposes a per-node refresh action; all other outbound IPs remain unchanged. Domain-only rotations update one group while preserving all per-outbound IP assignments and the other domain groups. G profiles continue to use their `ipv6` pool.
 
 Merged profiles read their domain candidate lists and per-group rotation interval from the existing `settings.yaml` sections named `cf1`, `cf2`, `cf5x`, `cf6x`, and `cf7x`. These sections remain external NAS configuration and are not overwritten by the image.
 
@@ -65,9 +65,9 @@ GeoIP and GeoSite assets are provisioned locally and checked by `GeoManager`; Xr
 
 - `app/main.py`: FastAPI management endpoints, startup discovery of `config_<name>.json` templates, bootstrap, health checks, and rotation scheduler.
 - `app/core/pool.py`: read-only legacy JSON pool snapshots plus a separate feedback overlay.
-- `app/core/selector.py`: weighted candidate selection.
-- `app/core/runtime_state.py`: persisted active-family/IP state and per-config domain-group selections.
-- `app/proxy/config_builder.py`: generates HTTP/SOCKS5 inbounds, per-outbound domain settings, and optional Round Robin balancers.
+- `app/core/selector.py`: weighted candidate selection without replacement for per-outbound unique IP allocation.
+- `app/core/runtime_state.py`: persisted per-outbound IP assignments and update timestamps, legacy primary-IP compatibility, and per-config domain-group selections.
+- `app/proxy/config_builder.py`: applies a distinct IP and optional domain to each proxy outbound, and generates HTTP/SOCKS5 inbounds and optional Round Robin balancers.
 - `app/services/xray_process.py`: Xray process supervision, config testing, proxy verification, and rollback.
 - `app/services/geo_manager.py`: validates locally provisioned GeoIP/GeoSite files.
 - `app/web/index.html`: browser dashboard for status and manual pool rotation.

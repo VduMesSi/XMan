@@ -43,12 +43,23 @@ def build_runtime_config(
     domain_by_tag: dict[str, str] | None = None,
     balancer_tag: str | None = None,
     balancer_selector: list[str] | None = None,
+    ip_by_tag: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Clone the template, patch its proxy address/domain, and add LAN inbounds."""
     config = copy.deepcopy(base)
     proxy_items = proxy_outbounds(config)
     if not proxy_items:
         raise ConfigError("base config has no supported flat VLESS or legacy vnext outbound")
+
+    if ip_by_tag is not None:
+        tags = [str(item.get("tag", "")) for item in proxy_items]
+        if any(not tag for tag in tags) or len(set(tags)) != len(tags):
+            raise ConfigError("per-node IP allocation requires unique non-empty proxy outbound tags")
+        if set(ip_by_tag) != set(tags):
+            raise ConfigError("ip_by_tag must contain exactly one IP for every proxy outbound tag")
+        values = [str(ip_by_tag[tag]).strip() for tag in tags]
+        if any(not value for value in values) or len(set(values)) != len(values):
+            raise ConfigError("every proxy outbound must receive a distinct non-empty IP address")
 
     proxy_tag = proxy_items[0].get("tag")
     if not proxy_tag:
@@ -101,10 +112,11 @@ def build_runtime_config(
 
         if isinstance(nodes, list) and nodes:
             # Legacy VLESS/VMess format.
+            node_ip = (ip_by_tag or {}).get(str(outbound.get("tag", "")), exit_ip)
             for node in nodes:
                 if not isinstance(node, dict) or not node.get("address"):
                     raise ConfigError("invalid vnext node: missing address")
-                node["address"] = exit_ip
+                node["address"] = node_ip
 
             # Preserve the existing WebSocket workaround only for legacy
             # templates. The new flat VLESS format is passed through unchanged.
@@ -130,7 +142,7 @@ def build_runtime_config(
             raise ConfigError("invalid VLESS outbound: missing settings.address")
         if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
             raise ConfigError("invalid VLESS outbound: settings.port must be between 1 and 65535")
-        settings["address"] = exit_ip
+        settings["address"] = (ip_by_tag or {}).get(str(outbound.get("tag", "")), exit_ip)
 
     # Preserve user-defined inbounds, replacing only XMan-managed listeners.
     existing_inbounds = config.get("inbounds", [])
