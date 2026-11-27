@@ -2,7 +2,7 @@
 
 ## Deployment model
 
-Xray Manager runs on the QNAP NAS as one management API/dashboard process supervising one Xray process. Both client access methods share one active IPv6 exit IP.
+Xray Manager runs on the QNAP NAS as one management API/dashboard process supervising one Xray process. Each proxy outbound in the active config receives a distinct IPv6 exit IP; HTTP and SOCKS5 clients share the same Xray runtime.
 
 The deployment is managed as one Docker Compose project in this repository, with two independent services and images:
 
