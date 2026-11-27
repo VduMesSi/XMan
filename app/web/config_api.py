@@ -328,7 +328,7 @@ async def merge_cloudflare_configs(payload: dict[str, Any]) -> dict[str, Any]:
     files = {key: path for key, path in _config_files()}
     merged: dict[str, Any] | None = None
     nodes: list[dict[str, Any]] = []
-    other_by_tag: dict[str, dict[str, Any]] = {}
+    other_by_tag: dict[str, dict[str, Any]] = {}\n    legacy_proxy_tags: set[str] = set()
     for source_key, count, prefix in plans[target_key]:
         source_path = files.get(source_key)
         if source_path is None:
@@ -388,7 +388,7 @@ async def merge_cloudflare_configs(payload: dict[str, Any]) -> dict[str, Any]:
     for rule in rules:
         if isinstance(rule, dict):
             route_target = rule.get("outboundTag")
-            if isinstance(route_target, str) and (route_target.startswith("proxy-") or route_target.startswith("cf")):
+            if isinstance(route_target, str) and (route_target in legacy_proxy_tags or route_target.startswith("proxy-")):
                 rule.pop("outboundTag", None)
                 rule["balancerTag"] = balancer_tag
                 rewritten = True
