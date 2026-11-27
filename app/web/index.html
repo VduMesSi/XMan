@@ -118,46 +118,51 @@ async function api(path,options={}){
 function renderDomainList(configs){
  const container=$("domain-list");container.replaceChildren();
  const items=Array.isArray(configs.configs)?configs.configs:[];
- if(!items.length){container.textContent="未发现配置";return;}
+ const mergedKeys=new Set(["cfu","cf12"]);
  const families=[{key:"ipv60",label:"CF 系列"},{key:"ipv6",label:"G 系列"}];
+ let rendered=0;
  families.forEach(family=>{
   const group=items.filter(item=>item.family===family.key);
-  if(!group.length)return;
-  const row=document.createElement("div");row.className="domain-family-row";
   group.forEach(item=>{
-   const card=document.createElement("div");card.className="domain-item";
+   const merged=mergedKeys.has(String(item.key).toLowerCase());
+   const domainGroups=Array.isArray(item.domain_groups)?item.domain_groups:[];
+   const domains=Array.isArray(item.domains)?item.domains:[];
+   // Hide ordinary profiles with no configured domains; merged CF profiles
+   // remain visible only when at least one domain group has candidates.
+   if(merged ? !domainGroups.some(g=>Array.isArray(g.domains)&&g.domains.length) : !domains.length)return;
+   const row=document.createElement("div");
+   row.className="domain-family-row"+(merged?" cf-merged":"");
+   const card=document.createElement("div");
+   card.className="domain-item"+(merged?" cf-merged-item":"");
    const heading=document.createElement("div");heading.className="domain-key";
-   heading.textContent=item.key.toUpperCase()+" · "+(item.active?"当前运行":"");
+   heading.textContent=item.key.toUpperCase()+(item.active?" · 当前运行":"");
    card.appendChild(heading);
-   if(Array.isArray(item.domain_groups)&&item.domain_groups.length){
-    item.domain_groups.forEach(domainGroup=>{
-     const groupBox=document.createElement("div");groupBox.style.marginTop="9px";
+   if(merged){
+    domainGroups.forEach(domainGroup=>{
+     if(!Array.isArray(domainGroup.domains)||!domainGroup.domains.length)return;
+     const groupBox=document.createElement("div");groupBox.className="domain-group-inline";
      const groupHead=document.createElement("div");groupHead.className="domain-key";
-     groupHead.textContent=domainGroup.key.toUpperCase()+" · "+(domainGroup.current_domain||"尚未初始化");
-     groupBox.appendChild(groupHead);
+     groupHead.textContent=domainGroup.key.toUpperCase();groupBox.appendChild(groupHead);
+     const current=document.createElement("div");current.className="domain-name current";
+     current.textContent=domainGroup.current_domain||"尚未初始化";groupBox.appendChild(current);
      const count=document.createElement("div");count.className="domain-name";
-     count.textContent="候选域名："+(domainGroup.domains?.length||0)+" · 节点前缀："+domainGroup.prefix;
-     groupBox.appendChild(count);
-     if(domainGroup.current_domain){
-      const current=document.createElement("div");current.className="domain-name current";
-      current.textContent="● 当前使用 · "+domainGroup.current_domain;groupBox.appendChild(current);
-     }
+     count.textContent=domainGroup.domains.length+" 个域名";groupBox.appendChild(count);
      if(item.active){
       const button=document.createElement("button");button.type="button";button.className="secondary";
-      button.style.marginTop="7px";button.textContent="刷新 "+domainGroup.key.toUpperCase();
+      button.textContent="刷新";button.title="刷新 "+domainGroup.key.toUpperCase()+" 域名";
       button.onclick=()=>rotateDomainGroup(item.key,domainGroup.key,button);groupBox.appendChild(button);
      }
      card.appendChild(groupBox);
     });
    }else{
-    const domains=Array.isArray(item.domains)?item.domains:[];
-    if(!domains.length){const empty=document.createElement("div");empty.className="domain-name";empty.textContent="未配置 domain";card.appendChild(empty);}
-    domains.forEach(domain=>{const line=document.createElement("div");line.className="domain-name"+(domain===item.current_domain?" current":"");line.textContent=(domain===item.current_domain?"● 当前使用 · ":"")+domain;card.appendChild(line);});
+    const count=document.createElement("div");count.className="domain-name";
+    count.textContent=domains.length+" 个域名";
+    card.appendChild(count);
    }
-   row.appendChild(card);
+   row.appendChild(card);container.appendChild(row);rendered++;
   });
-  container.appendChild(row);
  });
+ if(!rendered)container.textContent="暂无已配置域名的配置";
 }
 async function rotateNode(configKey,nodeTag,button){
  button.disabled=true;button.textContent="…";
