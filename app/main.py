@@ -505,10 +505,11 @@ class Manager:
                     if not self.wan_alive():
                         last_error = "WAN unavailable during proxy verification; candidate not penalized"
                         break
-                    if domain is None:
+                    if domain is None and not domain_groups:
                         self.pools.mark_result(family, ip, False)
                     else:
-                        log.warning("Proxy verification failed with domain %s; not penalizing exit IP", domain)
+                        log.warning("Proxy verification failed with domain selection %s; not penalizing exit IP",
+                                    domain_states or domain)
                     last_error = "proxy end-to-end verification failed"
                     continue
                 self.state.set_active(family, ip, str(self.xray.config_path), config_key, domain=domain,
