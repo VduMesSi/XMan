@@ -181,6 +181,20 @@ class Manager:
         choices = [item for item in domains if item != current] or domains
         return random.choice(choices)
 
+    def _validate_merged_template(self, config_key: str, base: dict[str, Any]) -> None:
+        if config_key not in ("cf12", "cfu"):
+            return
+        expected = ({"cf12-cf1-": 3, "cf12-cf2-": 3} if config_key == "cf12"
+                    else {"cfu-5x-": 2, "cfu-6x-": 2, "cfu-7x-": 2})
+        proxy_tags = [str(item.get("tag", "")) for item in base.get("outbounds", [])
+                      if isinstance(item, dict) and item.get("protocol") in ("vless", "vmess")]
+        if len(proxy_tags) != 6:
+            raise RuntimeError(f"{config_key} requires exactly six proxy outbounds; found {len(proxy_tags)}")
+        for prefix, count in expected.items():
+            actual = sum(tag.startswith(prefix) for tag in proxy_tags)
+            if actual != count:
+                raise RuntimeError(f"{config_key} requires {count} nodes with tag prefix {prefix}; found {actual}")
+
     def _balancer_options(self, config_key: str) -> tuple[str | None, list[str] | None]:
         if config_key == "cf12":
             return "cf12-balancer", ["cf12-"]
@@ -441,6 +455,7 @@ class Manager:
                 if not base_path.is_file():
                     raise FileNotFoundError(f"Missing {config_key} VLESS/VMess template: {base_path}")
                 base = json.loads(base_path.read_text(encoding="utf-8"))
+                self._validate_merged_template(config_key, base)
                 proxy = self.settings.get("proxy", {})
                 auth = self.settings.get("credentials", {})
                 required = ("http_user", "http_password")
@@ -521,6 +536,7 @@ class Manager:
             if not base_path.is_file():
                 raise FileNotFoundError(f"Missing {config_key} template: {base_path}")
             base = json.loads(base_path.read_text(encoding="utf-8"))
+            self._validate_merged_template(config_key, base)
             proxy = self.settings.get("proxy", {})
             auth = self.settings.get("credentials", {})
             required = ("http_user", "http_password")
