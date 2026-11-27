@@ -529,11 +529,11 @@ class Manager:
                 first_stream = built_proxies[0].get("streamSettings", {}) if built_proxies else {}
                 transport = first_stream.get("network", "unknown") if isinstance(first_stream, dict) else "unknown"
                 xhttp = first_stream.get("xhttpSettings", {}) if isinstance(first_stream, dict) else {}
-                log.info("Activating config key=%s file=%s family=%s transport=%s xhttp_path=%s xhttp_mode=%s domain=%s exit_ip=%s",
+                log.info("Activating config key=%s file=%s family=%s transport=%s xhttp_path=%s xhttp_mode=%s domain=%s node_ips=%s",
                          config_key, base_path.name, family, transport,
                          xhttp.get("path") if isinstance(xhttp, dict) else None,
                          xhttp.get("mode") if isinstance(xhttp, dict) else None,
-                         domain, ip)
+                         domain, ip_by_tag)
                 try:
                     self.xray.apply(built)
                 except ProxyVerificationError as activation_error:
@@ -549,7 +549,7 @@ class Manager:
                 self.state.set_active(family, ip, str(self.xray.config_path), config_key, domain=domain,
                                       domain_states=domain_states if domain_groups else None,
                                       node_ips=ip_by_tag)
-                log.info("Config activation succeeded: key=%s file=%s transport=%s xhttp_path=%s domain=%s exit_ip=%s",
+                log.info("Config activation succeeded: key=%s file=%s transport=%s xhttp_path=%s domain=%s node_ips=%s",
                          config_key, base_path.name, transport,
                          xhttp.get("path") if isinstance(xhttp, dict) else None, domain, ip)
                 for node_ip in ip_by_tag.values():
