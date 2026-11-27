@@ -123,16 +123,48 @@ function renderDomainList(configs){
   const row=document.createElement("div");row.className="domain-family-row";
   group.forEach(item=>{
    const card=document.createElement("div");card.className="domain-item";
-   const heading=document.createElement("div");heading.className="domain-key";heading.textContent=item.key+" · "+(item.active?"当前运行":"");
+   const heading=document.createElement("div");heading.className="domain-key";
+   heading.textContent=item.key.toUpperCase()+" · "+(item.active?"当前运行":"");
    card.appendChild(heading);
-   const domains=Array.isArray(item.domains)?item.domains:[];
-   if(!domains.length){const empty=document.createElement("div");empty.className="domain-name";empty.textContent="未配置 domain";card.appendChild(empty);}
-   domains.forEach(domain=>{const line=document.createElement("div");line.className="domain-name"+(domain===item.current_domain?" current":"");line.textContent=(domain===item.current_domain?"● 当前使用 · ":"")+domain;card.appendChild(line);});
+   if(Array.isArray(item.domain_groups)&&item.domain_groups.length){
+    item.domain_groups.forEach(domainGroup=>{
+     const groupBox=document.createElement("div");groupBox.style.marginTop="9px";
+     const groupHead=document.createElement("div");groupHead.className="domain-key";
+     groupHead.textContent=domainGroup.key.toUpperCase()+" · "+(domainGroup.current_domain||"尚未初始化");
+     groupBox.appendChild(groupHead);
+     const count=document.createElement("div");count.className="domain-name";
+     count.textContent="候选域名："+(domainGroup.domains?.length||0)+" · 节点前缀："+domainGroup.prefix;
+     groupBox.appendChild(count);
+     if(domainGroup.current_domain){
+      const current=document.createElement("div");current.className="domain-name current";
+      current.textContent="● 当前使用 · "+domainGroup.current_domain;groupBox.appendChild(current);
+     }
+     if(item.active){
+      const button=document.createElement("button");button.type="button";button.className="secondary";
+      button.style.marginTop="7px";button.textContent="刷新 "+domainGroup.key.toUpperCase();
+      button.onclick=()=>rotateDomainGroup(item.key,domainGroup.key,button);groupBox.appendChild(button);
+     }
+     card.appendChild(groupBox);
+    });
+   }else{
+    const domains=Array.isArray(item.domains)?item.domains:[];
+    if(!domains.length){const empty=document.createElement("div");empty.className="domain-name";empty.textContent="未配置 domain";card.appendChild(empty);}
+    domains.forEach(domain=>{const line=document.createElement("div");line.className="domain-name"+(domain===item.current_domain?" current":"");line.textContent=(domain===item.current_domain?"● 当前使用 · ":"")+domain;card.appendChild(line);});
+   }
    row.appendChild(card);
   });
   container.appendChild(row);
  });
 }
+async function rotateDomainGroup(configKey,groupKey,button){
+ button.disabled=true;button.textContent="轮换中…";
+ try{
+  await api("/api/v1/configs/"+encodeURIComponent(configKey)+"/domains/"+encodeURIComponent(groupKey)+"/rotate",{method:"POST"});
+  await refresh();
+ }catch(error){$("action").textContent="域名刷新失败："+error.message;}
+ finally{button.disabled=false;button.textContent="刷新 "+groupKey.toUpperCase();}
+}
+
 async function refreshDomains(){
  const button=$("refresh-domains");
  if(!token){setConnection("请设置 Token",false);return;}
