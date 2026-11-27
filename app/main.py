@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse
 from .core.pool import PoolRepository
 from .core.fault_history import FaultHistory
 from .core.runtime_state import RuntimeState
-from .core.selector import choose_distinct_ips
+from .core.selector import choose_distinct_ips, choose_ip
 from .proxy.config_builder import build_runtime_config, proxy_outbounds
 from .services.xray_process import LocalProxyError, ProxyVerificationError, XrayProcess
 from .services.geo_manager import GeoManager
@@ -555,6 +555,127 @@ class Manager:
                 return {"ok": True, "family": family, "config": config_key, "ip": ip,
                         "ips": ip_by_tag, "domain": domain, "domains": domain_states,
                         "xray": self.xray.status()}
+            raise RuntimeError(last_error)
+        finally:
+            self._rotation_lock.release()
+
+    def rotate_node(self, config_key: str, node_tag: str) -> dict[str, Any]:
+        """Rotate exactly one outbound IP while preserving every other node and domain."""
+        self.refresh_configs()
+        if config_key not in self.configs:
+            raise ValueError(f"unknown config: {config_key}")
+        if not self._rotation_lock.acquire(blocking=False):
+            raise RuntimeError("rotation already in progress")
+        try:
+            active = self.state.get()
+            if active.get("config_key") != config_key or not active.get("active_ip"):
+                raise RuntimeError("active config changed; node rotation skipped")
+            family = self.configs[config_key][0]
+            base_path = self.configs[config_key][1]
+            if not base_path.is_file():
+                raise FileNotFoundError(f"Missing {config_key} template: {base_path}")
+            base = json.loads(base_path.read_text(encoding="utf-8"))
+            self._validate_merged_template(config_key, base)
+            proxy_items = proxy_outbounds(base)
+            tags = [str(item.get("tag", "")) for item in proxy_items]
+            if not tags or any(not tag for tag in tags) or len(set(tags)) != len(tags):
+                raise RuntimeError("every proxy outbound must have a unique non-empty tag")
+            if node_tag not in tags:
+                raise ValueError(f"unknown proxy outbound tag: {node_tag}")
+
+            node_ips = active.get("node_ips", {})
+            if not isinstance(node_ips, dict) or not node_ips:
+                try:
+                    runtime = json.loads(self.xray.config_path.read_text(encoding="utf-8"))
+                    node_ips = {str(item.get("tag")): str(item.get("settings", {}).get("address"))
+                                for item in proxy_outbounds(runtime)
+                                if item.get("tag") and isinstance(item.get("settings"), dict)
+                                and item["settings"].get("address")}
+                except (OSError, json.JSONDecodeError):
+                    node_ips = {}
+            if set(node_ips) != set(tags) or len(set(node_ips.values())) != len(tags):
+                raise RuntimeError("active runtime does not have distinct per-node IPs; reactivate this config first")
+
+            proxy = self.settings.get("proxy", {})
+            auth = self.settings.get("credentials", {})
+            required = ("http_user", "http_password")
+            if any(not (os.getenv("XMAN_" + key.upper()) or str(auth.get(key, "")).strip())
+                   or str(os.getenv("XMAN_" + key.upper()) or auth.get(key, "")).startswith("CHANGE_ME")
+                   for key in required):
+                raise RuntimeError("Set unique HTTP proxy credentials; CHANGE_ME placeholders are rejected")
+            def secret(key: str) -> str:
+                return os.getenv("XMAN_" + key.upper()) or str(auth[key])
+
+            groups = self.domain_groups_for(config_key)
+            domain_states: dict[str, str] = {}
+            domain_by_tag: dict[str, str] = {}
+            domain = None
+            if groups:
+                saved = self.state.get_domain_states(config_key)
+                for group in groups:
+                    key, prefix, domains = group["key"], group["prefix"], group["domains"]
+                    current = saved.get(key)
+                    if current not in domains:
+                        current = self._choose_from_domains(domains)
+                    if current:
+                        domain_states[key] = current
+                        for tag in tags:
+                            if tag.startswith(prefix):
+                                domain_by_tag[tag] = current
+            else:
+                domains = self.domains_for(config_key)
+                domain = active.get("active_domain") if active.get("active_domain") in domains else self._choose_domain(config_key)
+
+            exclude = {str(value) for tag, value in node_ips.items() if tag != node_tag}
+            exclude.add(str(node_ips[node_tag]))
+            candidates = self.pools.list_candidates(family)
+            last_error = "no eligible replacement IP"
+            for _ in range(5):
+                try:
+                    candidate = choose_ip(candidates, exclude)
+                except LookupError as exc:
+                    last_error = str(exc)
+                    break
+                new_ip = str(candidate["ip"])
+                exclude.add(new_ip)
+                try:
+                    with socket.create_connection((new_ip, 443), timeout=2.5):
+                        pass
+                except OSError as exc:
+                    last_error = f"TCP 443 precheck failed for {node_tag}: {type(exc).__name__}"
+                    if not self.wan_alive():
+                        last_error = "WAN unavailable; candidate not penalized"
+                        break
+                    self.pools.mark_result(family, new_ip, False)
+                    continue
+                self.pools.mark_result(family, new_ip, True)
+                updated_nodes = dict(node_ips)
+                updated_nodes[node_tag] = new_ip
+                balancer_tag, balancer_selector = self._balancer_options(config_key)
+                built = build_runtime_config(
+                    base, new_ip, str(proxy.get("listen_host", "0.0.0.0")),
+                    int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
+                    secret("http_user"), secret("http_password"), domain=domain,
+                    domain_by_tag=domain_by_tag or None, ip_by_tag=updated_nodes,
+                    balancer_tag=balancer_tag, balancer_selector=balancer_selector,
+                )
+                try:
+                    self.xray.apply(built)
+                except ProxyVerificationError as exc:
+                    if not self.wan_alive():
+                        last_error = "WAN unavailable during proxy verification; candidate not penalized"
+                        break
+                    last_error = f"proxy verification failed after rotating {node_tag}: {exc}"
+                    continue
+                primary_ip = str(updated_nodes[tags[0]])
+                self.state.set_active(family, primary_ip, str(self.xray.config_path), config_key,
+                                      domain=domain, domain_states=domain_states if groups else None,
+                                      node_ips=updated_nodes)
+                log.info("Rotated one outbound IP: config=%s node=%s old_ip=%s new_ip=%s",
+                         config_key, node_tag, node_ips[node_tag], new_ip)
+                return {"ok": True, "config": config_key, "node": node_tag,
+                        "old_ip": node_ips[node_tag], "ip": new_ip,
+                        "ips": updated_nodes, "xray": self.xray.status()}
             raise RuntimeError(last_error)
         finally:
             self._rotation_lock.release()
