@@ -604,42 +604,56 @@ async def rotation_scheduler() -> None:
         await asyncio.sleep(random.uniform(120, 240))
 
     next_rotation = time.monotonic() + manager.next_rotation_delay()
-    domain_config_key = manager.state.get_selected_config()
-    next_domain_rotation = (time.monotonic() + manager.next_domain_rotation_delay(domain_config_key)
-                            if domain_config_key in manager.configs
-                            and len(manager.domains_for(domain_config_key)) > 1 else None)
+    scheduled_config = manager.state.get_selected_config()
+    next_domain_rotations: dict[str, float] = {}
     next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
+
+    def reset_domain_schedule(config_key: str | None, now: float) -> dict[str, float]:
+        if config_key not in manager.configs:
+            return {}
+        groups = manager.domain_groups_for(config_key)
+        if groups:
+            return {group["key"]: now + manager.domain_rotation_delay_for_group(group["key"])
+                    for group in groups if len(group["domains"]) > 1}
+        return ({"__legacy__": now + manager.next_domain_rotation_delay(config_key)}
+                if len(manager.domains_for(config_key)) > 1 else {})
+
+    next_domain_rotations = reset_domain_schedule(scheduled_config, time.monotonic())
     while True:
         await asyncio.sleep(20)
         manager.refresh_configs()
         now = time.monotonic()
-        selected_for_domain = manager.state.get_selected_config()
-        if selected_for_domain not in manager.configs:
-            selected_for_domain = next(iter(manager.configs), None)
-        if selected_for_domain != domain_config_key:
-            domain_config_key = selected_for_domain
-            next_domain_rotation = (now + manager.next_domain_rotation_delay(domain_config_key)
-                                    if domain_config_key in manager.configs
-                                    and len(manager.domains_for(domain_config_key)) > 1 else None)
-        domain_due = next_domain_rotation is not None and now >= next_domain_rotation
-        ip_due = now >= next_rotation
-        if domain_due and not ip_due:
-            try:
-                if domain_config_key in manager.configs:
-                    await asyncio.to_thread(manager.rotate_domain, domain_config_key)
-                    next_domain_rotation = time.monotonic() + manager.next_domain_rotation_delay(domain_config_key)
-                else:
-                    next_domain_rotation = None
-            except Exception:
-                log.exception("Scheduled domain rotation failed; retrying after a short backoff")
-                next_domain_rotation = time.monotonic() + random.uniform(120, 300)
+        selected = manager.state.get_selected_config()
+        if selected not in manager.configs:
+            selected = next(iter(manager.configs), None)
+        if selected != scheduled_config:
+            scheduled_config = selected
+            next_domain_rotations = reset_domain_schedule(scheduled_config, now)
+
+        if scheduled_config in manager.configs:
+            for group_key, due_at in list(next_domain_rotations.items()):
+                if now < due_at:
+                    continue
+                try:
+                    if group_key == "__legacy__":
+                        await asyncio.to_thread(manager.rotate_domain, scheduled_config)
+                        next_domain_rotations[group_key] = time.monotonic() + manager.next_domain_rotation_delay(scheduled_config)
+                    else:
+                        await asyncio.to_thread(manager.rotate_domain, scheduled_config, group_key)
+                        next_domain_rotations[group_key] = time.monotonic() + manager.domain_rotation_delay_for_group(group_key)
+                except Exception:
+                    log.exception("Scheduled domain rotation failed for %s/%s; retrying after a short backoff",
+                                  scheduled_config, group_key)
+                    next_domain_rotations[group_key] = time.monotonic() + random.uniform(120, 300)
+
         if now >= next_health:
             try:
                 await asyncio.to_thread(manager.health_check)
             except Exception:
                 log.exception("Proxy health recovery failed")
             next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
-        if ip_due:
+
+        if now >= next_rotation:
             selected = manager.state.get_selected_config()
             if selected not in manager.configs:
                 selected = next(iter(manager.configs), None)
@@ -649,10 +663,9 @@ async def rotation_scheduler() -> None:
                 continue
             family = manager.configs[selected][0]
             try:
-                await asyncio.to_thread(manager.rotate, family, selected, domain_due)
+                # IP rotation preserves all current domain-group selections.
+                await asyncio.to_thread(manager.rotate, family, selected, False)
                 next_rotation = time.monotonic() + manager.next_rotation_delay()
-                if domain_due and selected == domain_config_key:
-                    next_domain_rotation = time.monotonic() + manager.next_domain_rotation_delay(domain_config_key)
             except Exception:
                 log.exception("Scheduled rotation failed; retrying after a short backoff")
                 next_rotation = time.monotonic() + random.uniform(120, 300)
