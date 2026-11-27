@@ -39,3 +39,12 @@
 - Compare pool behavior with the legacy service.
 - Complete SQLite quality-history migration and validate row counts/checksums.
 - Cut over only after explicit acceptance; retain a tested rollback path.
+
+
+## Cloudflare profile consolidation
+
+- Create CF12 and CFU from the existing NAS-mounted source templates; retain all source files as rollback copies.
+- Preserve each source outbound's node-specific credentials and transport settings.
+- Validate six semantic node tags per profile and native Round Robin routing before activation.
+- Keep each CF domain group independently scheduled and persisted; a domain-only update must not rotate or penalize the active IP.
+- Validate both merged profiles on QNAP before removing any legacy config from the active selection.
