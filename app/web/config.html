@@ -205,8 +205,8 @@ async function refreshFiles(){
 async function load(){
  const key=$("files").value;if(!key)throw Error("请先选择配置文件");
  const d=await api("/api/v1/config-editor/files/"+encodeURIComponent(key));loadedKey=d.key;otherRoot=d.other_root||{};$("files").value=loadedKey;
- put("log",d.log);put("dns",d.dns);put("inbounds",d.inbounds);put("routing",d.routing);put("template",d.proxy_template);put("proxy-nodes",d.proxy_nodes||[d.proxy_template]);put("others",d.other_outbounds);setOutboundFields(d.proxy_template);setXhttp(d.proxy_template);
- status("已载入 "+key+"；识别到 "+d.proxy_count+" 个代理 outbound，编辑器仅载入第一组模板。","ok");
+ put("log",d.log);put("dns",d.dns);put("inbounds",d.inbounds);put("routing",d.routing);put("template",d.proxy_template);const nodeSet=(d.proxy_nodes||[d.proxy_template]).slice(0,6);while(nodeSet.length<6)nodeSet.push(JSON.parse(JSON.stringify(d.proxy_template)));put("proxy-nodes",nodeSet);put("others",d.other_outbounds);setOutboundFields(d.proxy_template);setXhttp(d.proxy_template);
+ status("已载入 "+key+"；识别到 "+d.proxy_count+" 个代理 outbound，六节点参数已保留；可视化字段编辑第一个节点。","ok");
 }
 async function save(){
  if(!loadedKey)throw Error("请先 Load 配置；新配置请使用 Save As");
