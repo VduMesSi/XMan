@@ -471,7 +471,6 @@ class Manager:
                     last_error = str(exc)
                     break
                 ip_by_tag = {tag: str(item["ip"]) for tag, item in zip(node_tags, selected)}
-                attempted.update(ip_by_tag.values())
                 failed_precheck = False
                 for node_tag, node_ip in ip_by_tag.items():
                     try:
@@ -491,6 +490,7 @@ class Manager:
                     if not self.wan_alive():
                         break
                     continue
+                attempted.update(ip_by_tag.values())
                 ip = next(iter(ip_by_tag.values()))
                 proxy = self.settings.get("proxy", {})
                 auth = self.settings.get("credentials", {})
