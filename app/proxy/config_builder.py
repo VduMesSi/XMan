@@ -77,24 +77,24 @@ def build_runtime_config(
             tls_settings = stream_settings.get("tlsSettings")
             if not isinstance(tls_settings, dict) or "serverName" not in tls_settings:
                 raise ConfigError("domain rotation requires tlsSettings.serverName")
-            tls_settings["serverName"] = domain
+            tls_settings["serverName"] = outbound_domain
             network = stream_settings.get("network")
             if network == "ws":
                 ws_settings = stream_settings.get("wsSettings")
                 if not isinstance(ws_settings, dict):
                     raise ConfigError("domain rotation requires wsSettings")
                 if "host" in ws_settings:
-                    ws_settings["host"] = domain
+                    ws_settings["host"] = outbound_domain
                 else:
                     headers = ws_settings.get("headers")
                     if not isinstance(headers, dict) or "Host" not in headers:
                         raise ConfigError("domain rotation requires wsSettings.host or wsSettings.headers.Host")
-                    headers["Host"] = domain
+                    headers["Host"] = outbound_domain
             elif network in ("xhttp", "splithttp"):
                 xhttp_settings = stream_settings.get("xhttpSettings")
                 if not isinstance(xhttp_settings, dict):
                     raise ConfigError("domain rotation requires xhttpSettings")
-                xhttp_settings["host"] = domain
+                xhttp_settings["host"] = outbound_domain
             else:
                 raise ConfigError("domain rotation supports TLS WebSocket or XHTTP outbound")
         nodes = settings.get("vnext")
@@ -198,7 +198,12 @@ def build_runtime_config(
         proxy_tags = {str(item.get("tag")) for item in proxy_items if item.get("tag")}
         rewritten = False
         for rule in rules:
-            if isinstance(rule, dict) and rule.get("outboundTag") in proxy_tags:
+            if not isinstance(rule, dict):
+                continue
+            target = rule.get("outboundTag")
+            if target in proxy_tags or (isinstance(target, str) and
+                                         (target.startswith("proxy-") or target.startswith("cf12-")
+                                          or target.startswith("cfu-"))):
                 rule.pop("outboundTag", None)
                 rule["balancerTag"] = balancer_tag
                 rewritten = True
