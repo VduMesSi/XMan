@@ -142,10 +142,21 @@ class XrayProcess:
                         f"Proxy-Connection: Keep-Alive\r\n\r\n"
                     )
                     raw.sendall(request.encode("ascii"))
-                    response = raw.recv(8192)
-                    first_line = response.split(b"\r\n", 1)[0]
+                    response = bytearray()
+                    response_deadline = time.monotonic() + 2.5
+                    while b"\r\n\r\n" not in response and len(response) < 8192:
+                        remaining = response_deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise TimeoutError("proxy CONNECT response timed out")
+                        raw.settimeout(remaining)
+                        chunk = raw.recv(1024)
+                        if not chunk:
+                            break
+                        response.extend(chunk)
+                    first_line = bytes(response).split(b"\r\n", 1)[0]
                     if b" 200 " not in first_line:
                         continue
+                    raw.settimeout(2.5)
                     with ssl.create_default_context().wrap_socket(raw, server_hostname=host) as tls:
                         tls.sendall(
                             f"GET /generate_204 HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode("ascii")
