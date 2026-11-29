@@ -37,6 +37,16 @@ cf2:
   domain_rotation_hours: [3, 6]
   domains: []
 
+# G-series HTTPS test domains consumed by ip-pool-manager.
+# Keep these domains here as the single source of truth; do not duplicate them in .env.
+g1:
+  domains:
+    - ix.ausie.de5.net
+    - idy.tasentry.de5.net
+g2:
+  domains:
+    - dx.fruyo.dpdns.org
+
 # CFU: each series shares its domain between two nodes, and rotates independently.
 cf5x:
   domain_rotation_hours: [3, 6]
