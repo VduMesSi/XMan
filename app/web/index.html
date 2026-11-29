@@ -301,7 +301,7 @@ async function activateConfig(key,button){
  buttons.forEach(item=>item.disabled=true);
  $("action").textContent="正在切换配置 "+key+"…正在检查节点并验证代理，最长约90秒。";
  try{
-  await api("/api/v1/configs/"+encodeURIComponent(key)+"/activate",{method:"POST",timeoutMs:100000});
+  await api("/api/v1/configs/"+encodeURIComponent(key)+"/activate",{method:"POST",timeoutMs:120000});
   $("action").textContent="配置切换成功，正在刷新运行状态…";
   await refresh();
   $("action").textContent="配置 "+key+" 已切换。";
