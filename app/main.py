@@ -23,8 +23,8 @@ from .core.pool import PoolRepository
 from .core.fault_history import FaultHistory
 from .core.runtime_state import RuntimeState
 from .core.selector import choose_distinct_ips, choose_ip
-from .proxy.config_builder import build_runtime_config, proxy_outbounds
-from .services.xray_process import LocalProxyError, ProxyVerificationError, XrayProcess
+from .proxy.config_builder import build_runtime_config, build_probe_config, proxy_outbounds
+from .services.xray_process import LocalProxyError, ProbeVerificationError, ProxyVerificationError, XrayProcess
 from .services.geo_manager import GeoManager
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -462,6 +462,7 @@ class Manager:
 
     def rotate(self, family: str, config_key: str | None = None,
                rotate_domain: bool = False) -> dict[str, Any]:
+        """Activate a config by probing only its first proxy node, then enabling all nodes."""
         if family not in ("ipv60", "ipv6"):
             raise ValueError("family must be ipv60 or ipv6")
         if config_key is None:
@@ -488,114 +489,107 @@ class Manager:
             node_tags = [str(item.get("tag", "")) for item in proxy_items]
             if not node_tags or any(not tag for tag in node_tags) or len(set(node_tags)) != len(node_tags):
                 raise RuntimeError("every proxy outbound must have a unique non-empty tag")
-            attempted: set[str] = set()
+
+            attempted_first_ips: set[str] = set()
             if active.get("active_family") == family and active.get("config_key") == config_key:
                 previous_nodes = active.get("node_ips", {})
                 if isinstance(previous_nodes, dict):
-                    attempted.update(str(value) for value in previous_nodes.values() if value)
+                    attempted_first_ips.update(str(value) for value in previous_nodes.values() if value)
                 elif active.get("active_ip"):
-                    attempted.add(str(active["active_ip"]))
+                    attempted_first_ips.add(str(active["active_ip"]))
+
+            proxy = self.settings.get("proxy", {})
+            auth = self.settings.get("credentials", {})
+            required = ("http_user", "http_password")
+            if any(not (os.getenv("XMAN_" + key.upper()) or str(auth.get(key, "")).strip())
+                   or str(os.getenv("XMAN_" + key.upper()) or auth.get(key, "")).startswith("CHANGE_ME")
+                   for key in required):
+                raise RuntimeError("Set unique HTTP proxy credentials; CHANGE_ME placeholders are rejected")
+
+            def secret(key: str) -> str:
+                return os.getenv("XMAN_" + key.upper()) or str(auth[key])
+
+            domain_groups = self.domain_groups_for(config_key)
+            domain_states: dict[str, str] = {}
+            domain_by_tag: dict[str, str] = {}
+            domain = None
+            if domain_groups:
+                domain_by_tag, domain_states = self._merged_domain_map(config_key, base)
+            else:
+                domains = self.domains_for(config_key)
+                current_domain = active.get("active_domain") if active.get("config_key") == config_key else None
+                domain = (self._choose_domain(config_key, current_domain) if rotate_domain
+                          else current_domain if current_domain in domains else self._choose_domain(config_key))
+
+            balancer_tag, balancer_selector = self._balancer_options(config_key)
             last_error = "no eligible candidate"
-            activation_deadline = time.monotonic() + 90
-            for _ in range(5):
-                if time.monotonic() >= activation_deadline - 68:
-                    last_error = "configuration activation time budget exhausted"
-                    break
+            for attempt_number in range(1, 4):
                 try:
-                    selected = choose_distinct_ips(candidates, len(node_tags), attempted)
+                    selected = choose_distinct_ips(candidates, len(node_tags), attempted_first_ips)
                 except LookupError as exc:
                     last_error = str(exc)
                     break
+
+                # The first template outbound is the only node used for the probe.
+                # Other nodes receive distinct candidate IPs only after a valid
+                # first-node candidate is selected; they are not individually tested.
                 ip_by_tag = {tag: str(item["ip"]) for tag, item in zip(node_tags, selected)}
-                failed_precheck = False
-                for node_tag, node_ip in ip_by_tag.items():
-                    try:
-                        with socket.create_connection((node_ip, 443), timeout=2.5):
-                            pass
-                        self.pools.mark_result(family, node_ip, True)
-                    except OSError as exc:
-                        last_error = f"TCP 443 precheck failed for {node_tag} ({type(exc).__name__})"
-                        if not self.wan_alive():
-                            last_error = "WAN unavailable; candidates not penalized"
-                            failed_precheck = True
-                            break
-                        self.pools.mark_result(family, node_ip, False)
-                        attempted.add(node_ip)
-                        failed_precheck = True
-                        break
-                if failed_precheck:
-                    if last_error == "WAN unavailable; candidates not penalized":
-                        break
+                first_tag = node_tags[0]
+                first_ip = ip_by_tag[first_tag]
+                attempted_first_ips.add(first_ip)
+
+                try:
+                    with socket.create_connection((first_ip, 443), timeout=2.5):
+                        pass
+                except OSError as exc:
+                    if not self.wan_alive():
+                        raise RuntimeError("WAN unavailable during first-node TCP precheck; candidate not penalized") from exc
+                    self.pools.mark_result(family, first_ip, False)
+                    last_error = f"first node {first_tag} TCP/443 failed for candidate {attempt_number}/3 ({type(exc).__name__})"
+                    log.warning("First-node candidate failed TCP precheck: config=%s node=%s ip=%s attempt=%d/3 error=%s",
+                                config_key, first_tag, first_ip, attempt_number, exc)
                     continue
-                attempted.update(ip_by_tag.values())
-                ip = next(iter(ip_by_tag.values()))
-                proxy = self.settings.get("proxy", {})
-                auth = self.settings.get("credentials", {})
-                required = ("http_user", "http_password")
-                if any(not (os.getenv("XMAN_" + key.upper()) or str(auth.get(key, "")).strip())
-                       or str(os.getenv("XMAN_" + key.upper()) or auth.get(key, "")).startswith("CHANGE_ME")
-                       for key in required):
-                    raise RuntimeError("Set unique HTTP proxy credentials; CHANGE_ME placeholders are rejected")
-                def secret(key: str) -> str:
-                    return os.getenv("XMAN_" + key.upper()) or str(auth[key])
-                domain_groups = self.domain_groups_for(config_key)
-                domain_states: dict[str, str] = {}
-                domain_by_tag: dict[str, str] = {}
-                domain = None
-                if domain_groups:
-                    domain_by_tag, domain_states = self._merged_domain_map(config_key, base)
-                else:
-                    domains = self.domains_for(config_key)
-                    current_domain = active.get("active_domain") if active.get("config_key") == config_key else None
-                    domain = (self._choose_domain(config_key, current_domain) if rotate_domain
-                              else current_domain if current_domain in domains else self._choose_domain(config_key))
-                balancer_tag, balancer_selector = self._balancer_options(config_key)
+
                 built = build_runtime_config(
-                    base, ip, str(proxy.get("listen_host", "0.0.0.0")),
+                    base, first_ip, str(proxy.get("listen_host", "0.0.0.0")),
                     int(proxy.get("http_port", 7578)), int(proxy.get("socks5_port", 7579)),
                     secret("http_user"), secret("http_password"), domain=domain,
                     domain_by_tag=domain_by_tag or None,
                     ip_by_tag=ip_by_tag,
                     balancer_tag=balancer_tag, balancer_selector=balancer_selector,
                 )
-                built_proxies = [item for item in built.get("outbounds", [])
-                                 if isinstance(item, dict) and item.get("tag") and
-                                 (item.get("tag", "").startswith("proxy-")
-                                  or item.get("tag", "").startswith("cf12-")
-                                  or item.get("tag", "").startswith("cfu-"))]
-                first_stream = built_proxies[0].get("streamSettings", {}) if built_proxies else {}
+                probe = build_probe_config(built, first_tag)
+                first_stream = proxy_items[0].get("streamSettings", {})
                 transport = first_stream.get("network", "unknown") if isinstance(first_stream, dict) else "unknown"
                 xhttp = first_stream.get("xhttpSettings", {}) if isinstance(first_stream, dict) else {}
-                if time.monotonic() >= activation_deadline - 68:
-                    last_error = "configuration activation time budget exhausted before Xray restart"
-                    break
-                log.info("Activating config key=%s file=%s family=%s transport=%s xhttp_path=%s xhttp_mode=%s domain=%s node_ips=%s",
-                         config_key, base_path.name, family, transport,
-                         xhttp.get("path") if isinstance(xhttp, dict) else None,
-                         xhttp.get("mode") if isinstance(xhttp, dict) else None,
-                         domain, ip_by_tag)
+                log.info("Probing first outbound only: config=%s node=%s ip=%s attempt=%d/3 transport=%s",
+                         config_key, first_tag, first_ip, attempt_number, transport)
                 try:
-                    self.xray.apply(built)
-                except ProxyVerificationError as activation_error:
-                    log.warning("Config activation verification failed; previous runtime config restored: key=%s file=%s transport=%s error=%s",
-                                config_key, base_path.name, transport, activation_error)
+                    self.xray.apply_probe_then_full(probe, built)
+                except ProbeVerificationError as exc:
                     if not self.wan_alive():
-                        last_error = "WAN unavailable during proxy verification; candidate not penalized"
-                        break
-                    log.warning("Proxy verification failed for a multi-node runtime; failure is not attributable to one outbound, so no IP was penalized (domains=%s)",
-                                domain_states or domain)
-                    last_error = "proxy end-to-end verification failed"
+                        raise RuntimeError("WAN unavailable during first-node proxy verification; candidate not penalized") from exc
+                    self.pools.mark_result(family, first_ip, False)
+                    last_error = f"first node {first_tag} failed end-to-end verification for candidate {attempt_number}/3"
+                    log.warning("First-node probe failed: config=%s node=%s ip=%s attempt=%d/3 error=%s",
+                                config_key, first_tag, first_ip, attempt_number, exc)
                     continue
-                self.state.set_active(family, ip, str(self.xray.config_path), config_key, domain=domain,
+
+                self.pools.mark_result(family, first_ip, True)
+                self.state.set_active(family, first_ip, str(self.xray.config_path), config_key, domain=domain,
                                       domain_states=domain_states if domain_groups else None,
                                       node_ips=ip_by_tag)
-                log.info("Config activation succeeded: key=%s file=%s transport=%s xhttp_path=%s domain=%s node_ips=%s",
-                         config_key, base_path.name, transport,
+                log.info("Config activation succeeded after first-node probe: key=%s file=%s node=%s transport=%s xhttp_path=%s domain=%s node_ips=%s",
+                         config_key, base_path.name, first_tag, transport,
                          xhttp.get("path") if isinstance(xhttp, dict) else None, domain, ip_by_tag)
-                return {"ok": True, "family": family, "config": config_key, "ip": ip,
+                return {"ok": True, "family": family, "config": config_key, "ip": first_ip,
                         "ips": ip_by_tag, "domain": domain, "domains": domain_states,
-                        "xray": self.xray.status()}
-            raise RuntimeError(last_error)
+                        "verified_node": first_tag, "verified_ip": first_ip,
+                        "verified_candidates": attempt_number, "xray": self.xray.status()}
+
+            raise RuntimeError(f"config {config_key} rejected: first node {node_tags[0]} failed with "
+                               f"{len(attempted_first_ips.intersection({str(item['ip']) for item in candidates}))} "
+                               f"distinct candidate(s), maximum 3; last error: {last_error}")
         finally:
             self._rotation_lock.release()
 
