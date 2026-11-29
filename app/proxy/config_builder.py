@@ -36,6 +36,52 @@ def proxy_outbounds(config: dict[str, Any]) -> list[dict[str, Any]]:
     return found
 
 
+def build_probe_config(runtime: dict[str, Any], first_proxy_tag: str) -> dict[str, Any]:
+    """Create a temporary config whose XMan HTTP/SOCKS traffic can only use the first proxy node."""
+    config = copy.deepcopy(runtime)
+    proxy_items = proxy_outbounds(config)
+    tags = [str(item.get("tag", "")) for item in proxy_items]
+    if not tags or first_proxy_tag != tags[0]:
+        raise ConfigError("probe target must be the first proxy outbound in template order")
+
+    # Keep the first proxy outbound and every non-proxy outbound (direct, block,
+    # DNS, etc.). Remove the remaining proxy nodes and all balancer definitions.
+    config["outbounds"] = [
+        item for item in config.get("outbounds", [])
+        if not (isinstance(item, dict) and item in proxy_items and item.get("tag") != first_proxy_tag)
+    ]
+    routing = config.get("routing")
+    if not isinstance(routing, dict):
+        routing = {}
+        config["routing"] = routing
+    rules = routing.get("rules", [])
+    if not isinstance(rules, list):
+        raise ConfigError("routing.rules must be an array")
+    rewritten = []
+    for raw_rule in rules:
+        if not isinstance(raw_rule, dict):
+            rewritten.append(raw_rule)
+            continue
+        rule = copy.deepcopy(raw_rule)
+        if rule.get("balancerTag"):
+            rule.pop("balancerTag", None)
+            rule["outboundTag"] = first_proxy_tag
+        elif rule.get("outboundTag") in tags:
+            rule["outboundTag"] = first_proxy_tag
+        rewritten.append(rule)
+
+    # This rule is deliberately first so previous domain/IP rules cannot send
+    # the verification CONNECT through another outbound or a balancer.
+    rewritten.insert(0, {
+        "type": "field",
+        "inboundTag": ["xman-http", "xman-socks"],
+        "outboundTag": first_proxy_tag,
+    })
+    routing["rules"] = rewritten
+    routing.pop("balancers", None)
+    return config
+
+
 def build_runtime_config(
     base: dict[str, Any], exit_ip: str, bind_host: str,
     http_port: int, socks_port: int,
