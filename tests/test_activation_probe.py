@@ -1,0 +1,139 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from app.main import Manager
+from app.services.xray_process import ProbeVerificationError
+
+
+def node(tag: str) -> dict:
+    return {
+        "tag": tag,
+        "protocol": "vless",
+        "settings": {"address": "origin.example", "port": 443, "id": tag, "encryption": "none"},
+        "streamSettings": {
+            "network": "ws", "security": "tls",
+            "tlsSettings": {"serverName": "node.example"},
+            "wsSettings": {"path": "/ws", "host": "node.example"},
+        },
+    }
+
+
+class FakePools:
+    def __init__(self, count=10):
+        self.candidates = [
+            {"ip": f"2001:db8::{index}", "weight": 1.0}
+            for index in range(1, count + 1)
+        ]
+        self.results = []
+
+    def list_candidates(self, family):
+        return list(self.candidates)
+
+    def mark_result(self, family, ip, success):
+        self.results.append((ip, success))
+
+
+class FakeState:
+    def __init__(self):
+        self.active = {"active_family": "ipv6", "config_key": "g1", "node_ips": {}}
+        self.saved = None
+
+    def get(self):
+        return dict(self.active)
+
+    def set_active(self, *args, **kwargs):
+        self.saved = (args, kwargs)
+
+
+class FakeXray:
+    def __init__(self, failure_count=0):
+        self.failure_count = failure_count
+        self.calls = []
+        self.config_path = Path("/tmp/xray-probe-test-config.json")
+
+    def apply_probe_then_full(self, probe, full):
+        self.calls.append((probe, full))
+        if len(self.calls) <= self.failure_count:
+            raise ProbeVerificationError("first outbound proxy verification failed")
+
+    def status(self):
+        return {"running": True}
+
+
+class FirstNodeActivationTests(unittest.TestCase):
+    def make_manager(self, directory, candidate_count=10, failure_count=0):
+        template = {
+            "outbounds": [node("node-a"), node("node-b")],
+            "routing": {"rules": [{"type": "field", "network": "tcp,udp", "outboundTag": "node-a"}]},
+        }
+        path = Path(directory) / "config_G1.json"
+        path.write_text(json.dumps(template), encoding="utf-8")
+        manager = Manager.__new__(Manager)
+        manager.settings = {
+            "proxy": {"listen_host": "0.0.0.0", "http_port": 7578, "socks5_port": 7579},
+            "credentials": {"http_user": "user", "http_password": "password"},
+            "g1": {"domains": []},
+        }
+        manager.configs = {"g1": ("ipv6", path)}
+        manager.geo = type("Geo", (), {"status": lambda self: {"ready": True}})()
+        manager.pools = FakePools(candidate_count)
+        manager.state = FakeState()
+        manager.xray = FakeXray(failure_count)
+        manager._rotation_lock = threading.Lock()
+        manager.wan_alive = lambda *args, **kwargs: True
+        return manager
+
+    def test_only_first_node_is_probed_and_three_distinct_ips_reject_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = self.make_manager(directory, candidate_count=10, failure_count=3)
+            with patch("app.main.socket.create_connection", return_value=MagicMock()):
+                with self.assertRaisesRegex(RuntimeError, "3 distinct IP candidates"):
+                    manager.rotate("ipv6", "g1")
+            self.assertEqual(len(manager.xray.calls), 3)
+            probed_ips = []
+            for probe, full in manager.xray.calls:
+                probe_nodes = [item for item in probe["outbounds"] if item.get("protocol") == "vless"]
+                full_nodes = [item for item in full["outbounds"] if item.get("protocol") == "vless"]
+                self.assertEqual([item["tag"] for item in probe_nodes], ["node-a"])
+                self.assertEqual([item["tag"] for item in full_nodes], ["node-a", "node-b"])
+                probed_ips.append(probe_nodes[0]["settings"]["address"])
+            self.assertEqual(len(set(probed_ips)), 3)
+            self.assertEqual(manager.pools.results, [(ip, False) for ip in probed_ips])
+            self.assertIsNone(manager.state.saved)
+
+    def test_insufficient_candidates_do_not_mark_config_invalid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = self.make_manager(directory, candidate_count=2, failure_count=1)
+            with patch("app.main.socket.create_connection", return_value=MagicMock()):
+                with self.assertRaisesRegex(RuntimeError, "three tests are required"):
+                    manager.rotate("ipv6", "g1")
+            self.assertEqual(len(manager.xray.calls), 1)
+            self.assertIn("Candidate pool may be insufficient", str(manager.xray.calls[0][0]))
+            self.assertEqual(len(manager.pools.results), 1)
+
+    def test_one_successful_first_node_probe_activates_complete_multi_node_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = self.make_manager(directory, candidate_count=10, failure_count=0)
+            with patch("app.main.socket.create_connection", return_value=MagicMock()):
+                result = manager.rotate("ipv6", "g1")
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["verified_node"], "node-a")
+            self.assertEqual(result["verified_candidates"], 1)
+            self.assertEqual(len(manager.xray.calls), 1)
+            probe, full = manager.xray.calls[0]
+            self.assertEqual([item["tag"] for item in probe["outbounds"] if item.get("protocol") == "vless"],
+                             ["node-a"])
+            self.assertEqual([item["tag"] for item in full["outbounds"] if item.get("protocol") == "vless"],
+                             ["node-a", "node-b"])
+            self.assertTrue(manager.pools.results[0][1])
+            self.assertIsNotNone(manager.state.saved)
+
+
+if __name__ == "__main__":
+    unittest.main()
