@@ -50,7 +50,7 @@ class XrayProcess:
             raise FileNotFoundError(f"Xray binary not found: {self.binary}")
         result = subprocess.run(
             [self.binary, "run", "-test", "-format", "json", "-config", str(candidate)],
-            capture_output=True, text=True, timeout=15, check=False,
+            capture_output=True, text=True, timeout=12, check=False,
         )
         if result.returncode:
             raise RuntimeError((result.stderr or result.stdout or "Xray config test failed")[-3000:])
@@ -130,8 +130,8 @@ class XrayProcess:
             raise LocalProxyError("Xray HTTP proxy inbound is not listening locally") from exc
         for host in ("www.gstatic.com", "www.google.com"):
             try:
-                with socket.create_connection((self.verify_host, self.verify_port), timeout=3) as raw:
-                    raw.settimeout(4)
+                with socket.create_connection((self.verify_host, self.verify_port), timeout=2.5) as raw:
+                    raw.settimeout(2.5)
                     auth_header = ""
                     if self.verify_user or self.verify_password:
                         token = base64.b64encode((self.verify_user + ":" + self.verify_password).encode("utf-8")).decode("ascii")
@@ -142,12 +142,7 @@ class XrayProcess:
                         f"Proxy-Connection: Keep-Alive\r\n\r\n"
                     )
                     raw.sendall(request.encode("ascii"))
-                    response = b""
-                    while b"\r\n\r\n" not in response and len(response) < 8192:
-                        chunk = raw.recv(1024)
-                        if not chunk:
-                            break
-                        response += chunk
+                    response = raw.recv(8192)
                     first_line = response.split(b"\r\n", 1)[0]
                     if b" 200 " not in first_line:
                         continue
