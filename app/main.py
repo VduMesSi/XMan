@@ -496,7 +496,11 @@ class Manager:
                 elif active.get("active_ip"):
                     attempted.add(str(active["active_ip"]))
             last_error = "no eligible candidate"
+            activation_deadline = time.monotonic() + 90
             for _ in range(5):
+                if time.monotonic() >= activation_deadline - 55:
+                    last_error = "configuration activation time budget exhausted"
+                    break
                 try:
                     selected = choose_distinct_ips(candidates, len(node_tags), attempted)
                 except LookupError as exc:
@@ -562,6 +566,9 @@ class Manager:
                 first_stream = built_proxies[0].get("streamSettings", {}) if built_proxies else {}
                 transport = first_stream.get("network", "unknown") if isinstance(first_stream, dict) else "unknown"
                 xhttp = first_stream.get("xhttpSettings", {}) if isinstance(first_stream, dict) else {}
+                if time.monotonic() >= activation_deadline - 55:
+                    last_error = "configuration activation time budget exhausted before Xray restart"
+                    break
                 log.info("Activating config key=%s file=%s family=%s transport=%s xhttp_path=%s xhttp_mode=%s domain=%s node_ips=%s",
                          config_key, base_path.name, family, transport,
                          xhttp.get("path") if isinstance(xhttp, dict) else None,
@@ -982,11 +989,13 @@ def runtime_proxy_ips() -> list[str]:
 async def status() -> dict[str, Any]:
     proxy = manager.settings.get("proxy", {})
     runtime_node_ips = runtime_proxy_node_ips()
+    faults = fault_history.list_recent() + manager.pools.domain_fault_events(20)
+    faults.sort(key=lambda item: str(item.get("timestamp", "")), reverse=True)
     return {"active": manager.state.get(), "runtime_ips": list(dict.fromkeys(runtime_node_ips.values())),
             "runtime_node_ips": runtime_node_ips,
             "pools": manager.pools.counts(),
             "permanent_ips": manager.pools.permanent_counts(),
-            "faults": fault_history.list_recent(),
+            "faults": faults[:20],
             "xray": manager.xray.status(), "geo": manager.geo.status(),
             "access": {"api_port": 7580,
                        "http_port": int(proxy.get("http_port", 7578)),
