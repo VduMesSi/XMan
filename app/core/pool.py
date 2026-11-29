@@ -168,3 +168,36 @@ class PoolRepository:
                 )
             result[family] = counts
         return result
+
+    def domain_fault_events(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Read IP Pool Manager domain incidents from its shared SQLite DB, read-only."""
+        path = self.data_dir / "quality" / "domain_faults.sqlite3"
+        if not path.is_file():
+            return []
+        try:
+            uri = path.resolve().as_uri() + "?mode=ro"
+            with sqlite3.connect(uri, uri=True, timeout=2) as connection:
+                rows = connection.execute(
+                    "SELECT family,host,event,category,message,timestamp "
+                    "FROM domain_events ORDER BY id DESC LIMIT ?",
+                    (max(1, min(int(limit), 100)),),
+                ).fetchall()
+            output = []
+            for family, host, event, category, message, timestamp in rows:
+                label = "域名恢复" if event == "recovered" else "域名测试故障"
+                detail = f"{label}: {host} ({family}) [{category or 'unknown'}]"
+                if message:
+                    detail += f" — {message}"
+                output.append({
+                    "timestamp": timestamp,
+                    "level": "INFO" if event == "recovered" else "WARNING",
+                    "source": "ip-pool-manager",
+                    "message": detail,
+                })
+            return output
+        except (OSError, sqlite3.Error) as exc:
+            import logging
+            logging.getLogger("xray-manager").warning(
+                "Could not read IP Pool domain fault history %s: %s", path, exc
+            )
+            return []
