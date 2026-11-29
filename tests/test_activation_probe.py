@@ -111,10 +111,10 @@ class FirstNodeActivationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             manager = self.make_manager(directory, candidate_count=2, failure_count=1)
             with patch("app.main.socket.create_connection", return_value=MagicMock()):
-                with self.assertRaisesRegex(RuntimeError, "three tests are required"):
+                with self.assertRaisesRegex(RuntimeError, "three tests are required") as raised:
                     manager.rotate("ipv6", "g1")
             self.assertEqual(len(manager.xray.calls), 1)
-            self.assertIn("Candidate pool may be insufficient", str(manager.xray.calls[0][0]))
+            self.assertIn("Candidate pool may be insufficient", str(raised.exception))
             self.assertEqual(len(manager.pools.results), 1)
 
     def test_one_successful_first_node_probe_activates_complete_multi_node_config(self):
