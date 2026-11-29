@@ -25,7 +25,7 @@ class ProbeThenFullTests(unittest.TestCase):
             def settimeout(self, timeout): pass
             def sendall(self, data): pass
             def recv(self, size):
-                return b"HTTP/1.1 407 Proxy Authentication Required\\r\\n\\r\\n"
+                return b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"
 
         process = XrayProcess.__new__(XrayProcess)
         process.verify_host = "127.0.0.1"
