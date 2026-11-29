@@ -158,7 +158,7 @@ class XrayProcess:
                         if not chunk:
                             break
                         response.extend(chunk)
-                    first_line = bytes(response).split(b"\\r\\n", 1)[0]
+                    first_line = bytes(response).split(b"\r\n", 1)[0]
                     if b" 407 " in first_line:
                         raise LocalProxyError("Xray HTTP proxy rejected the configured verification credentials")
                     if b" 200 " not in first_line:
