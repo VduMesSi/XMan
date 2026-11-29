@@ -1012,6 +1012,7 @@ async def activate_config(config_key: str) -> dict[str, Any]:
     try:
         return await asyncio.to_thread(manager.activate_config, config_key)
     except (ValueError, LookupError, FileNotFoundError, RuntimeError, OSError) as exc:
+        log.warning("Config activation failed: key=%s error=%s", config_key, exc)
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
