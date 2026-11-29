@@ -16,7 +16,7 @@ button.secondary{background:#334155}button:disabled{opacity:.5;cursor:wait}
 .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 h2{font-size:16px;margin:0}.config-list{display:flex;flex-wrap:wrap;gap:9px}
 .config-list button{margin:0}.config-list button.selected{background:#0f766e}
-.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .ip-list{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,minmax(0,auto));grid-auto-columns:minmax(0,1fr);gap:6px;align-items:start;min-width:0}
 .ip-chip{font-size:13px;font-weight:600;background:#1e3a5f;color:#bfdbfe;padding:5px 8px;border-radius:6px;overflow-wrap:anywhere;display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;width:100%}.ip-chip button{margin-left:2px;padding:2px 6px;border-radius:5px;background:#334155;font-size:11px;line-height:1.4}
 .domain-list{display:flex;flex-direction:column;gap:10px}.domain-family-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px}.domain-family-row.cf-merged{width:100%}.domain-family-row.ordinary-row{gap:8px}.domain-family-row.ordinary-row .domain-item{flex:0 1 auto;min-width:120px}.domain-family-row.cf-merged .domain-item{width:100%}.domain-groups-inline{display:flex;align-items:center;gap:16px;flex-wrap:nowrap;min-width:0}.domain-group-inline{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;white-space:nowrap;margin:0}.domain-group-inline .domain-key{margin:0}.domain-group-inline .domain-name{padding:0;font-size:12px}.domain-group-inline button{padding:3px 7px;font-size:11px;flex:0 0 auto}@media(max-width:600px){.domain-groups-inline{flex-wrap:wrap;gap:8px 14px}}
@@ -70,13 +70,13 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
   </div>
   <div class="metrics">
     <div class="metric"><div class="metric-label">Active IP（运行节点）</div><div id="active-ip" class="ip-list"><span class="metric-sub">—</span></div><div id="active-family" class="metric-sub">当前运行配置中的出口地址</div></div>
-    <div class="metric"><div class="metric-label">IP 运行时长</div><div id="ip-uptime" class="metric-value">—</div><div class="metric-sub">当前出口持续时间</div></div>
     <div class="metric"><div class="metric-label">永久优选库 IP（合计）</div><div id="pool-total" class="metric-value">—</div><div id="pool-breakdown" class="metric-sub">有效 — · 历史 —</div><div class="metric-sub">ipv60（CF）：<strong id="permanent-ipv60">—</strong></div><div class="metric-sub">ipv6（G）：<strong id="permanent-ipv6">—</strong></div></div>
   </div>
   <div class="pools">
-    <span>ipv60 Pool：<strong id="pool-ipv60">—</strong></span>
-    <span>ipv6 Pool：<strong id="pool-ipv6">—</strong></span>
+    <span>ipv60：<strong id="pool-ipv60">—</strong></span>
+    <span>ipv6：<strong id="pool-ipv6">—</strong></span>
     <span>Xray：<strong id="xray-state">—</strong></span>
+    <span>运行时长：<strong id="ip-uptime">—</strong></span>
   </div>
 </section>
 
