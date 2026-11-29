@@ -8,7 +8,7 @@ from pathlib import Path
 from app.core.runtime_state import RuntimeState
 from app.core.selector import choose_distinct_ips
 from app.main import Manager
-from app.proxy.config_builder import build_runtime_config
+from app.proxy.config_builder import build_probe_config, build_runtime_config
 from app.web.config_api import _build
 
 
@@ -82,6 +82,44 @@ class MergedConfigTests(unittest.TestCase):
         self.assertEqual(len({item["ip"] for item in selected}), 6)
         with self.assertRaises(LookupError):
             choose_distinct_ips(candidates[:5], 6)
+
+    def test_probe_config_routes_manager_traffic_only_to_first_proxy_node(self) -> None:
+        tags = [f"cfu-{group}-{index}" for group in ("5x", "6x", "7x") for index in (1, 2)]
+        base = {
+            "outbounds": [outbound(tag, str(index)) for index, tag in enumerate(tags)] + [
+                {"tag": "direct", "protocol": "freedom", "settings": {}},
+            ],
+            "routing": {
+                "rules": [
+                    {"type": "field", "domain": ["geosite:cn"], "outboundTag": "direct"},
+                    {"type": "field", "network": "tcp,udp", "balancerTag": "cfu-balancer"},
+                ],
+                "balancers": [{"tag": "cfu-balancer", "selector": ["cfu-"]}],
+            },
+        }
+        ip_by_tag = {tag: f"2001:db8::{index + 1}" for index, tag in enumerate(tags)}
+        full = build_runtime_config(
+            base, ip_by_tag[tags[0]], "0.0.0.0", 7578, 7579, "user", "password",
+            ip_by_tag=ip_by_tag, balancer_tag="cfu-balancer", balancer_selector=["cfu-"],
+        )
+        probe = build_probe_config(full, tags[0])
+        proxy_tags = {item["tag"] for item in probe["outbounds"]
+                      if item.get("protocol") == "vless"}
+        self.assertEqual(proxy_tags, {tags[0]})
+        self.assertNotIn("balancers", probe["routing"])
+        self.assertEqual(probe["routing"]["rules"][0], {
+            "type": "field", "inboundTag": ["xman-http", "xman-socks"],
+            "outboundTag": tags[0],
+        })
+        self.assertEqual(probe["routing"]["rules"][-1]["outboundTag"], tags[0])
+        self.assertEqual({item["tag"] for item in full["outbounds"] if item.get("protocol") == "vless"},
+                         set(tags))
+        self.assertEqual(full["routing"]["balancers"][-1]["tag"], "cfu-balancer")
+
+    def test_probe_builder_rejects_a_non_first_node(self) -> None:
+        base = {"outbounds": [outbound("node-a", "a"), outbound("node-b", "b")]}
+        with self.assertRaises(ValueError):
+            build_probe_config(base, "node-b")
 
     def test_builder_rejects_incomplete_or_duplicate_node_ip_map(self) -> None:
         base = {"outbounds": [outbound("node-a", "a"), outbound("node-b", "b")]}
