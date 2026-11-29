@@ -491,6 +491,7 @@ class Manager:
                 raise RuntimeError("every proxy outbound must have a unique non-empty tag")
 
             attempted_first_ips: set[str] = set()
+            tested_first_ips: set[str] = set()
             if active.get("active_family") == family and active.get("config_key") == config_key:
                 previous_nodes = active.get("node_ips", {})
                 if isinstance(previous_nodes, dict):
@@ -537,6 +538,7 @@ class Manager:
                 first_tag = node_tags[0]
                 first_ip = ip_by_tag[first_tag]
                 attempted_first_ips.add(first_ip)
+                tested_first_ips.add(first_ip)
 
                 try:
                     with socket.create_connection((first_ip, 443), timeout=2.5):
@@ -587,9 +589,18 @@ class Manager:
                         "verified_node": first_tag, "verified_ip": first_ip,
                         "verified_candidates": attempt_number, "xray": self.xray.status()}
 
-            raise RuntimeError(f"config {config_key} rejected: first node {node_tags[0]} failed with "
-                               f"{len(attempted_first_ips.intersection({str(item['ip']) for item in candidates}))} "
-                               f"distinct candidate(s), maximum 3; last error: {last_error}")
+            if len(tested_first_ips) < 3:
+                raise RuntimeError(
+                    f"config {config_key} activation stopped: only {len(tested_first_ips)} distinct "
+                    f"first-node candidate(s) could be tested; three tests are required to reject a config. "
+                    f"Candidate pool may be insufficient. Last error: {last_error}"
+                )
+            log.error("Config rejected after three distinct first-node candidates failed: config=%s node=%s ips=%s",
+                      config_key, node_tags[0], sorted(tested_first_ips))
+            raise RuntimeError(
+                f"config {config_key} rejected: first node {node_tags[0]} failed on 3 distinct IP candidates "
+                f"({', '.join(sorted(tested_first_ips))}); last error: {last_error}"
+            )
         finally:
             self._rotation_lock.release()
 
