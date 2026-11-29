@@ -18,6 +18,11 @@ class ProxyVerificationError(RuntimeError):
     pass
 
 
+class ProbeVerificationError(ProxyVerificationError):
+    """The first-node-only probe failed; the original runtime was restored."""
+    pass
+
+
 class XrayRollbackError(RuntimeError):
     """Raised when the previous Xray config cannot be restored and verified."""
 
@@ -241,6 +246,50 @@ class XrayProcess:
                     raise
             finally:
                 candidate.unlink(missing_ok=True)
+
+    def _restore_snapshot(self, previous: bytes | None) -> None:
+        """Restore and verify the config that was active before a probe/full activation."""
+        self._stop()
+        if previous is None:
+            self.config_path.unlink(missing_ok=True)
+            return
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix="xray-restore-", suffix=".json", dir=self.runtime_dir)
+        os.close(fd)
+        temporary = Path(tmp_name)
+        try:
+            temporary.write_bytes(previous)
+            self._run_test(temporary)
+            os.replace(temporary, self.config_path)
+            self._start()
+            if not self._verify_proxy():
+                raise RuntimeError("previous Xray config failed proxy verification after final rollback")
+        except Exception as exc:
+            self._stop()
+            raise XrayRollbackError(f"could not restore the original runtime config: {exc}") from exc
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def apply_probe_then_full(self, probe: dict[str, Any], full: dict[str, Any]) -> None:
+        """Verify the first node, then activate full config; failures restore the original runtime."""
+        with self._lock:
+            previous = self.config_path.read_bytes() if self.config_path.is_file() else None
+            try:
+                try:
+                    self.apply(probe)
+                except ProxyVerificationError as exc:
+                    raise ProbeVerificationError(str(exc)) from exc
+                # The probe has passed. The full config is now activated with
+                # all original outbounds and load-balancer rules intact.
+                self.apply(full)
+            except Exception:
+                # apply() rolls back to the immediately previous config. That
+                # may be the probe config, so restore the pre-operation snapshot.
+                try:
+                    self._restore_snapshot(previous)
+                except XrayRollbackError:
+                    raise
+                raise
 
     def verify(self) -> bool:
         with self._lock:
