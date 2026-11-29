@@ -498,7 +498,7 @@ class Manager:
             last_error = "no eligible candidate"
             activation_deadline = time.monotonic() + 90
             for _ in range(5):
-                if time.monotonic() >= activation_deadline - 55:
+                if time.monotonic() >= activation_deadline - 68:
                     last_error = "configuration activation time budget exhausted"
                     break
                 try:
