@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import call, patch
 
-from app.services.xray_process import ProbeVerificationError, ProxyVerificationError, XrayProcess
+from app.services.xray_process import LocalProxyError, ProbeVerificationError, ProxyVerificationError, XrayProcess
 
 
 class ProbeThenFullTests(unittest.TestCase):
@@ -15,6 +15,27 @@ class ProbeThenFullTests(unittest.TestCase):
         process._lock = threading.RLock()
         process.config_path = Path(directory) / "config.json"
         return process
+
+    def test_http_407_is_a_local_auth_error_not_a_probe_failure(self):
+        class LocalSocket:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+
+        class ProxySocket(LocalSocket):
+            def settimeout(self, timeout): pass
+            def sendall(self, data): pass
+            def recv(self, size):
+                return b"HTTP/1.1 407 Proxy Authentication Required\\r\\n\\r\\n"
+
+        process = XrayProcess.__new__(XrayProcess)
+        process.verify_host = "127.0.0.1"
+        process.verify_port = 7578
+        process.verify_user = "user"
+        process.verify_password = "password"
+        with patch("app.services.xray_process.socket.create_connection",
+                   side_effect=[LocalSocket(), ProxySocket()]):
+            with self.assertRaises(LocalProxyError):
+                process._verify_proxy()
 
     def test_success_probes_then_activates_full_config(self):
         with tempfile.TemporaryDirectory() as directory:
