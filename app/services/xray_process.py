@@ -50,7 +50,7 @@ class XrayProcess:
             raise FileNotFoundError(f"Xray binary not found: {self.binary}")
         result = subprocess.run(
             [self.binary, "run", "-test", "-format", "json", "-config", str(candidate)],
-            capture_output=True, text=True, timeout=30, check=False,
+            capture_output=True, text=True, timeout=15, check=False,
         )
         if result.returncode:
             raise RuntimeError((result.stderr or result.stdout or "Xray config test failed")[-3000:])
@@ -60,10 +60,10 @@ class XrayProcess:
         if proc and proc.poll() is None:
             proc.terminate()
             try:
-                proc.wait(timeout=5)
+                proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 proc.kill()
-                proc.wait(timeout=5)
+                proc.wait(timeout=2)
         if self._log_handle is not None:
             try:
                 self._log_handle.flush()
@@ -89,7 +89,7 @@ class XrayProcess:
             self._log_handle.close()
             self._log_handle = None
             raise
-        time.sleep(1)
+        time.sleep(0.5)
         if self.process.poll() is not None:
             code = self.process.returncode
             self.process = None
@@ -130,8 +130,8 @@ class XrayProcess:
             raise LocalProxyError("Xray HTTP proxy inbound is not listening locally") from exc
         for host in ("www.gstatic.com", "www.google.com"):
             try:
-                with socket.create_connection((self.verify_host, self.verify_port), timeout=5) as raw:
-                    raw.settimeout(8)
+                with socket.create_connection((self.verify_host, self.verify_port), timeout=3) as raw:
+                    raw.settimeout(4)
                     auth_header = ""
                     if self.verify_user or self.verify_password:
                         token = base64.b64encode((self.verify_user + ":" + self.verify_password).encode("utf-8")).decode("ascii")
