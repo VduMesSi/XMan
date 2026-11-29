@@ -566,7 +566,7 @@ class Manager:
                 first_stream = built_proxies[0].get("streamSettings", {}) if built_proxies else {}
                 transport = first_stream.get("network", "unknown") if isinstance(first_stream, dict) else "unknown"
                 xhttp = first_stream.get("xhttpSettings", {}) if isinstance(first_stream, dict) else {}
-                if time.monotonic() >= activation_deadline - 55:
+                if time.monotonic() >= activation_deadline - 68:
                     last_error = "configuration activation time budget exhausted before Xray restart"
                     break
                 log.info("Activating config key=%s file=%s family=%s transport=%s xhttp_path=%s xhttp_mode=%s domain=%s node_ips=%s",
