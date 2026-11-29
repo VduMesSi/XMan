@@ -190,6 +190,7 @@ class PoolRepository:
                     "http_host": "HTTP Host/状态码故障",
                     "test_domain_unavailable": "测试域名不可用",
                     "ipv6_connect": "IPv6 TCP 连接故障",
+                    "multi_domain_https_failed": "三个测试域名均失败（待二次验证）",
                 }
                 label = "故障恢复" if event == "recovered" else labels.get(category, "扫描故障")
                 detail = f"{label}: {host} ({family})"
