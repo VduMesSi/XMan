@@ -184,8 +184,15 @@ class PoolRepository:
                 ).fetchall()
             output = []
             for family, host, event, category, message, timestamp in rows:
-                label = "域名恢复" if event == "recovered" else "域名测试故障"
-                detail = f"{label}: {host} ({family}) [{category or 'unknown'}]"
+                labels = {
+                    "dns_config": "DNS/域名配置故障",
+                    "tls_sni": "TLS/SNI 故障",
+                    "http_host": "HTTP Host/状态码故障",
+                    "test_domain_unavailable": "测试域名不可用",
+                    "ipv6_connect": "IPv6 TCP 连接故障",
+                }
+                label = "故障恢复" if event == "recovered" else labels.get(category, "扫描故障")
+                detail = f"{label}: {host} ({family})"
                 if message:
                     detail += f" — {message}"
                 output.append({
