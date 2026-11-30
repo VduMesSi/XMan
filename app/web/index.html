@@ -58,7 +58,7 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
 <p id="access-hint" class="access-hint">HTTP 7578 · SOCKS5 7579 · API 7580</p>
 
 <section class="card">
-  <div class="section-head"><h2>Config</h2><span id="selected-config" class="status-line">—</span></div>
+  <div class="section-head"><h2>Config</h2><div style="display:flex;align-items:center;gap:10px"><span id="selected-config" class="status-line">—</span><button id="refresh-configs" class="secondary" type="button" title="刷新配置列表" aria-label="刷新配置列表">↻</button></div></div>
   <div id="config-options" class="config-list">读取中…</div>
   <p id="action"></p>
 </section>
@@ -210,6 +210,34 @@ function setConnection(message,ok){
  $("connection").textContent=message;
  $("connection").className="status-line "+(ok?"ok":"bad");
 }
+function renderConfigOptions(configs){
+ const container=$("config-options");container.replaceChildren();
+ if(!configs.configs?.length){container.textContent="—";}
+ else configs.configs.forEach(item=>{
+  const button=document.createElement("button");
+  button.type="button";button.textContent=item.key;
+  button.className=item.selected?"selected":"secondary";
+  button.disabled=!item.available;
+  button.onclick=()=>activateConfig(item.key,button);
+  container.appendChild(button);
+ });
+}
+async function refreshConfigList(){
+ const button=$("refresh-configs");
+ if(!token){setConnection("请设置 Token",false);return;}
+ button.disabled=true;button.textContent="…";
+ try{
+  const configs=await api("/api/v1/configs");
+  $("selected-config").textContent=configs.selected||"—";
+  renderConfigOptions(configs);
+  renderDomainList(configs);
+  $("action").textContent="配置列表已刷新。";
+ }catch(error){
+  $("action").textContent="配置列表刷新失败："+error.message;
+ }finally{
+  button.disabled=false;button.textContent="↻";
+ }
+}
 async function refresh(){
  if(!token){setConnection("请设置 Token",false);return;}
  try{
@@ -283,16 +311,7 @@ async function refresh(){
     item.append(meta,message);faultContainer.appendChild(item);
    });
   }
-  const container=$("config-options");container.replaceChildren();
-  if(!configs.configs?.length){container.textContent="—";}
-  else configs.configs.forEach(item=>{
-   const button=document.createElement("button");
-   button.type="button";button.textContent=item.key;
-   button.className=item.selected?"selected":"secondary";
-   button.disabled=!item.available;
-   button.onclick=()=>activateConfig(item.key,button);
-   container.appendChild(button);
-  });
+  renderConfigOptions(configs);
   setConnection("已连接",true);
  }catch(error){setConnection("连接失败："+error.message,false);}
 }
@@ -334,6 +353,7 @@ $("fault-toggle").onclick=()=>{
  refresh();
 };
 $("refresh").onclick=refresh;
+$("refresh-configs").onclick=refreshConfigList;
 $("refresh-domains").onclick=refreshDomains;
 if(token)refresh();else setConnection("请设置 Token",false);
 </script>
