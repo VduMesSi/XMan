@@ -417,7 +417,7 @@ class Manager:
                        3600), 6 * 3600)
 
     def refresh_configs(self) -> None:
-        """Reload settings.yaml and re-scan config_*.json for dashboard/API refreshes."""
+        """Refresh settings and discover config files only on explicit API/user actions."""
         self.reload_settings()
         self.configs = discover_config_files(self.config_dir)
 
@@ -892,7 +892,6 @@ async def rotation_scheduler() -> None:
     next_domain_rotations = reset_domain_schedule(scheduled_config, time.monotonic())
     while True:
         await asyncio.sleep(20)
-        manager.refresh_configs()
         now = time.monotonic()
         selected = manager.state.get_selected_config()
         if selected not in manager.configs:
