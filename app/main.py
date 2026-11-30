@@ -63,6 +63,7 @@ def discover_config_files(config_dir: Path) -> dict[str, tuple[str, Path]]:
 class Manager:
     def __init__(self) -> None:
         self.settings = self._load_settings()
+        self._settings_file_signature = self._current_settings_signature()
         self.pools = PoolRepository()
         self.state = RuntimeState()
         credentials = self.settings.get("credentials", {})
@@ -79,26 +80,51 @@ class Manager:
         self.health_fail = 0
 
     @staticmethod
-    def _load_settings() -> dict[str, Any]:
+    def _settings_file_path() -> Path:
         path = Path(os.getenv("XMAN_SETTINGS", "/opt/xray-manager/config/settings.yaml"))
         if not path.exists():
             path = Path("/opt/xray-manager/config/settings.example.yaml")
+        return path
+
+    @staticmethod
+    def _load_settings() -> dict[str, Any]:
+        path = Manager._settings_file_path()
         data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
         return data if isinstance(data, dict) else {}
 
+    def _current_settings_signature(self) -> tuple[str, int | None, int | None]:
+        """Return a cheap file identity without reading the YAML contents."""
+        path = self._settings_file_path()
+        try:
+            stat = path.stat()
+            return (str(path), stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            return (str(path), None, None)
+
     def reload_settings(self) -> None:
-        """Reload the mounted settings.yaml so dashboard refresh sees external edits."""
-        path = Path(os.getenv("XMAN_SETTINGS", "/opt/xray-manager/config/settings.yaml"))
-        if not path.exists():
-            path = Path("/opt/xray-manager/config/settings.example.yaml")
+        """Reload settings only when the selected YAML file has changed."""
+        path = self._settings_file_path()
+        try:
+            stat = path.stat()
+            signature = (str(path), stat.st_mtime_ns, stat.st_size)
+        except FileNotFoundError:
+            signature = (str(path), None, None)
+
+        if signature == self._settings_file_signature:
+            return
+
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
             if not isinstance(data, dict):
                 raise ValueError("settings root must be a YAML mapping")
         except (OSError, yaml.YAMLError, ValueError) as exc:
+            # Remember this failed version too: don't parse/log the same bad file every 20s.
+            self._settings_file_signature = signature
             log.error("Could not reload settings from %s; keeping last valid settings: %s", path, exc)
             return
+
         self.settings = data
+        self._settings_file_signature = signature
         log.info("Reloaded settings from %s", path)
 
     def domains_for(self, config_key: str | None) -> list[str]:
