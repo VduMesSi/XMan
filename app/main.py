@@ -902,6 +902,8 @@ async def rotation_scheduler() -> None:
         if selected not in manager.configs:
             selected = next(iter(manager.configs), None)
         current_settings_signature = manager._current_settings_signature()
+        if current_settings_signature != settings_signature:
+            manager.reload_settings()
         if selected != scheduled_config or current_settings_signature != settings_signature:
             scheduled_config = selected
             settings_signature = current_settings_signature
