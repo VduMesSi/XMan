@@ -868,6 +868,9 @@ def require_token(authorization: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=401, detail="invalid bearer token")
 
 
+scheduler_wakeup = asyncio.Event()
+
+
 async def rotation_scheduler() -> None:
     while True:
         if await asyncio.to_thread(manager.bootstrap):
@@ -878,6 +881,7 @@ async def rotation_scheduler() -> None:
     scheduled_config = manager.state.get_selected_config()
     next_domain_rotations: dict[str, float] = {}
     next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
+    settings_signature = manager._settings_file_signature
 
     def reset_domain_schedule(config_key: str | None, now: float) -> dict[str, float]:
         if config_key not in manager.configs:
@@ -891,13 +895,16 @@ async def rotation_scheduler() -> None:
 
     next_domain_rotations = reset_domain_schedule(scheduled_config, time.monotonic())
     while True:
-        await asyncio.sleep(20)
+        # Wait only until the nearest deadline, or until an API action changes scheduling state.
+        scheduler_wakeup.clear()
         now = time.monotonic()
         selected = manager.state.get_selected_config()
         if selected not in manager.configs:
             selected = next(iter(manager.configs), None)
-        if selected != scheduled_config:
+        current_settings_signature = manager._current_settings_signature()
+        if selected != scheduled_config or current_settings_signature != settings_signature:
             scheduled_config = selected
+            settings_signature = current_settings_signature
             next_domain_rotations = reset_domain_schedule(scheduled_config, now)
 
         if scheduled_config in manager.configs:
@@ -916,6 +923,7 @@ async def rotation_scheduler() -> None:
                                   scheduled_config, group_key)
                     next_domain_rotations[group_key] = time.monotonic() + random.uniform(120, 300)
 
+        now = time.monotonic()
         if now >= next_health:
             try:
                 await asyncio.to_thread(manager.health_check)
@@ -930,22 +938,29 @@ async def rotation_scheduler() -> None:
             if selected is None:
                 log.error("No config_*.json files available; scheduled rotation skipped")
                 next_rotation = time.monotonic() + random.uniform(120, 300)
-                continue
-            family = manager.configs[selected][0]
-            try:
-                active = manager.state.get()
-                node_ips = active.get("node_ips", {}) if active.get("config_key") == selected else {}
-                if isinstance(node_ips, dict) and node_ips:
-                    # Rotate one outbound at a time; every other node keeps its IP.
-                    node_tag = random.choice(list(node_ips))
-                    await asyncio.to_thread(manager.rotate_node, selected, node_tag)
-                else:
-                    # First activation or legacy state: allocate a complete distinct set.
-                    await asyncio.to_thread(manager.rotate, family, selected, False)
-                next_rotation = time.monotonic() + manager.next_rotation_delay()
-            except Exception:
-                log.exception("Scheduled rotation failed; retrying after a short backoff")
-                next_rotation = time.monotonic() + random.uniform(120, 300)
+            else:
+                family = manager.configs[selected][0]
+                try:
+                    active = manager.state.get()
+                    node_ips = active.get("node_ips", {}) if active.get("config_key") == selected else {}
+                    if isinstance(node_ips, dict) and node_ips:
+                        # Rotate one outbound at a time; every other node keeps its IP.
+                        node_tag = random.choice(list(node_ips))
+                        await asyncio.to_thread(manager.rotate_node, selected, node_tag)
+                    else:
+                        # First activation or legacy state: allocate a complete distinct set.
+                        await asyncio.to_thread(manager.rotate, family, selected, False)
+                    next_rotation = time.monotonic() + manager.next_rotation_delay()
+                except Exception:
+                    log.exception("Scheduled rotation failed; retrying after a short backoff")
+                    next_rotation = time.monotonic() + random.uniform(120, 300)
+
+        deadlines = [next_rotation, next_health, *next_domain_rotations.values()]
+        timeout = max(0.0, min(deadlines) - time.monotonic())
+        try:
+            await asyncio.wait_for(scheduler_wakeup.wait(), timeout=timeout)
+        except asyncio.TimeoutError:
+            pass
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -1034,13 +1049,17 @@ async def status() -> dict[str, Any]:
 
 @app.get("/api/v1/configs", dependencies=[Depends(require_token)])
 async def configs() -> dict[str, Any]:
-    return manager.list_configs()
+    result = manager.list_configs()
+    scheduler_wakeup.set()
+    return result
 
 
 @app.post("/api/v1/configs/{config_key}/activate", dependencies=[Depends(require_token)])
 async def activate_config(config_key: str) -> dict[str, Any]:
     try:
-        return await asyncio.to_thread(manager.activate_config, config_key)
+        result = await asyncio.to_thread(manager.activate_config, config_key)
+        scheduler_wakeup.set()
+        return result
     except (ValueError, LookupError, FileNotFoundError, RuntimeError, OSError) as exc:
         log.warning("Config activation failed: key=%s error=%s", config_key, exc)
         raise HTTPException(status_code=409, detail=str(exc)) from exc
