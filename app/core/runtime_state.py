@@ -18,7 +18,11 @@ class RuntimeState:
     def _load(self) -> dict[str, Any]:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
+            if not isinstance(data, dict):
+                return {}
+            family = data.get("active_family")
+            data["active_family"] = {"ipv60": "lax", "ipv6": "jpn"}.get(family, family)
+            return data
         except (OSError, json.JSONDecodeError):
             return {}
 
@@ -44,8 +48,9 @@ class RuntimeState:
                    node_ips: dict[str, str] | None = None) -> None:
         if not isinstance(config_key, str) or not config_key:
             raise ValueError("config_key must be a non-empty string")
-        if family not in ("ipv60", "ipv6"):
-            raise ValueError("family must be ipv60 or ipv6")
+        family = {"ipv60": "lax", "ipv6": "jpn"}.get(family, family)
+        if family not in ("lax", "jpn"):
+            raise ValueError("family must be lax or jpn")
         with self._lock:
             previous_domain = self._data.get("active_domain")
             previous_config = self._data.get("config_key")
