@@ -75,8 +75,8 @@ GeoIP and GeoSite assets are provisioned locally and checked by `GeoManager`; Xr
 ## Migration boundary
 
 - The unified Compose file coordinates deployment only; the two codebases and images remain independent.
-- The legacy IP pool JSON data remains in place and is mounted read-only by Xray Manager.
-- SQLite quality-history import, including the 1,341 older IPv6 daily records, is not yet migrated.
+- IP Pool Manager owns `/data` read/write; on first startup its idempotent migration renames legacy family directories/files and quality-database family labels to `lax` / `jpn`. Xray Manager mounts the same directory read-only.
+- The rename migration preserves the current per-family quality databases and normalizes their family labels. Import of the separate 1,341 older IPv6 daily quality records remains out of scope and must be handled separately.
 - Legacy CFST scanning and pool-refresh scheduling migration status remains subject to separate validation.
 - Production cutover remains pending QNAP validation and explicit acceptance.
 
