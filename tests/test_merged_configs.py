@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 
 from app.core.runtime_state import RuntimeState
+from app.core.pool import PoolRepository
+from app.main import discover_config_files
 from app.core.selector import choose_distinct_ips
 from app.main import Manager
 from app.proxy.config_builder import build_probe_config, build_runtime_config

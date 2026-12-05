@@ -70,11 +70,11 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
   </div>
   <div class="metrics">
     <div class="metric"><div class="metric-label">Active IP（运行节点）</div><div id="active-ip" class="ip-list"><span class="metric-sub">—</span></div><div id="active-family" class="metric-sub">当前运行配置中的出口地址</div></div>
-    <div class="metric"><div class="metric-label">永久优选库 IP（合计）</div><div id="pool-total" class="metric-value">—</div><div id="pool-breakdown" class="metric-sub">有效 — · 历史 —</div><div class="metric-sub">ipv60（CF）：<strong id="permanent-ipv60">—</strong></div><div class="metric-sub">ipv6（G）：<strong id="permanent-ipv6">—</strong></div></div>
+    <div class="metric"><div class="metric-label">永久优选库 IP（合计）</div><div id="pool-total" class="metric-value">—</div><div id="pool-breakdown" class="metric-sub">有效 — · 历史 —</div><div class="metric-sub">lax（CF）：<strong id="permanent-lax">—</strong></div><div class="metric-sub">jpn（G）：<strong id="permanent-jpn">—</strong></div></div>
   </div>
   <div class="pools">
-    <span>ipv60：<strong id="pool-ipv60">—</strong></span>
-    <span>ipv6：<strong id="pool-ipv6">—</strong></span>
+    <span>lax：<strong id="pool-lax">—</strong></span>
+    <span>jpn：<strong id="pool-jpn">—</strong></span>
     <span>Xray：<strong id="xray-state">—</strong></span>
     <span>运行时长：<strong id="ip-uptime">—</strong></span>
   </div>
@@ -127,7 +127,7 @@ function renderDomainList(configs){
  const container=$("domain-list");container.replaceChildren();
  const items=Array.isArray(configs.configs)?configs.configs:[];
  const mergedKeys=new Set(["cfu","cf12"]);
- const families=[{key:"ipv60",label:"CF 系列"},{key:"ipv6",label:"G 系列"}];
+ const families=[{key:"lax",label:"CF 系列"},{key:"jpn",label:"G 系列"}];
  let rendered=0;
  families.forEach(family=>{
   const group=items.filter(item=>item.family===family.key);
@@ -258,24 +258,24 @@ async function refresh(){
   $("active-family").textContent=(active.active_family||"—")+" · "+(active.config_key||"未选择配置");
   const updated=Number(active.ip_updated_at||active.updated_at);
   $("ip-uptime").textContent=updated>0?duration(Math.max(0,Date.now()/1000-updated)):"—";
-  const total60=Number(pools.ipv60?.total||0),total6=Number(pools.ipv6?.total||0);
-  $("pool-ipv60").textContent=Number(pools.ipv60?.available||0)+" 可用 / "+total60+" 总计";
-  $("pool-ipv6").textContent=Number(pools.ipv6?.available||0)+" 可用 / "+total6+" 总计";
+  const total60=Number(pools.lax?.total||0),total6=Number(pools.jpn?.total||0);
+  $("pool-lax").textContent=Number(pools.lax?.available||0)+" 可用 / "+total60+" 总计";
+  $("pool-jpn").textContent=Number(pools.jpn?.available||0)+" 可用 / "+total6+" 总计";
   const permanent=data.permanent_ips||{};
-  const permanent60=permanent.ipv60||{},permanent6=permanent.ipv6||{};
+  const permanent60=permanent.lax||{},permanent6=permanent.jpn||{};
   if(permanent60.available===true&&permanent6.available===true){
    const permanentTotal=Number(permanent60.total||0)+Number(permanent6.total||0);
    const permanentActive=Number(permanent60.active||0)+Number(permanent6.active||0);
    const permanentHistorical=Number(permanent60.historical||0)+Number(permanent6.historical||0);
    $("pool-total").textContent=permanentTotal;
    $("pool-breakdown").textContent="有效 "+permanentActive+" · 历史 "+permanentHistorical;
-   $("permanent-ipv60").textContent=Number(permanent60.total||0)+" 总计 · "+Number(permanent60.active||0)+" 有效 · "+Number(permanent60.historical||0)+" 历史";
-   $("permanent-ipv6").textContent=Number(permanent6.total||0)+" 总计 · "+Number(permanent6.active||0)+" 有效 · "+Number(permanent6.historical||0)+" 历史";
+   $("permanent-lax").textContent=Number(permanent60.total||0)+" 总计 · "+Number(permanent60.active||0)+" 有效 · "+Number(permanent60.historical||0)+" 历史";
+   $("permanent-jpn").textContent=Number(permanent6.total||0)+" 总计 · "+Number(permanent6.active||0)+" 有效 · "+Number(permanent6.historical||0)+" 历史";
   }else{
    $("pool-total").textContent="—";
    $("pool-breakdown").textContent="永久库数据库暂不可用";
-   $("permanent-ipv60").textContent=permanent60.available===true?"可用":"数据库暂不可用";
-   $("permanent-ipv6").textContent=permanent6.available===true?"可用":"数据库暂不可用";
+   $("permanent-lax").textContent=permanent60.available===true?"可用":"数据库暂不可用";
+   $("permanent-jpn").textContent=permanent6.available===true?"可用":"数据库暂不可用";
   }
   $("access-hint").textContent="HTTP "+(access.http_port??"—")+" · SOCKS5 "+(access.socks5_port??"—")+" · API "+(access.api_port??"—");
   $("xray-state").textContent=data.xray?.running?"运行中":"未运行";

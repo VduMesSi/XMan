@@ -7,7 +7,7 @@ This repository is the single deployment entry point for the two-service Compose
 - IP Pool Manager: `/share/CACHEDEV1_DATA/Container/ip-pool-manager`
 - Xray Manager and Compose project: `/share/CACHEDEV1_DATA/Container/xray-manager`
 
-The unified Compose file belongs in the Xray Manager deployment directory. Its relative mounts (`./config`, `./data`, `./geo`, and `./bin/xray`) intentionally resolve from that directory. Put Xray templates in `./config` using the `config_<name>.json` naming convention. Names beginning with `cf` select the `ipv60` pool; names beginning with `g` select the `ipv6` pool. The dashboard discovers them at Xray Manager startup.
+The unified Compose file belongs in the Xray Manager deployment directory. Its relative mounts (`./config`, `./data`, `./geo`, and `./bin/xray`) intentionally resolve from that directory. Put Xray templates in `./config` using the `config_<name>.json` naming convention. Names beginning with `cf` select the `lax` pool; names beginning with `g` select the `jpn` pool. The dashboard discovers them at Xray Manager startup.
 
 If upgrading an existing NAS installation whose IP Pool directory is still named `ip_pool_manager`, first stop both old services and make a backup. Rename the directory to `ip-pool-manager` without changing its contents, then set `IP_POOL_HOME=/share/CACHEDEV1_DATA/Container/ip-pool-manager` in the unified environment file. Do not rename the directory while either service is running.
 

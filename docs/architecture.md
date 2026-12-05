@@ -37,7 +37,7 @@ The shared directory is selected with `IP_POOL_HOME` in the project-level `.env`
 
 ## Runtime config templates
 
-Xray Manager discovers all regular files matching `config_*.json` in the mounted `config` directory at process startup. The suffix (case-insensitive) is the config key. Names beginning with `cf` use the `ipv60` pool; names beginning with `g` use the `ipv6` pool. The dashboard lists the discovered templates dynamically. Adding, removing, or renaming a template requires restarting Xray Manager. No fixed four-config list is maintained in application code.
+Xray Manager discovers all regular files matching `config_*.json` in the mounted `config` directory at process startup. The suffix (case-insensitive) is the config key. Names beginning with `cf` use the `lax` pool; names beginning with `g` use the `jpn` pool. The dashboard lists the discovered templates dynamically. Adding, removing, or renaming a template requires restarting Xray Manager. No fixed four-config list is maintained in application code.
 
 ### Unified Cloudflare profiles
 
@@ -46,7 +46,7 @@ Two merged Cloudflare profiles are supported:
 - `config_CF12.json` (`cf12`): six nodes, three copied from the first three proxy outbounds in each of the legacy CF1 and CF2 templates. Node tags are `cf12-cf1-1..3` and `cf12-cf2-1..3`.
 - `config_CFU.json` (`cfu`): six nodes, two copied from each of the legacy CF5X, CF6X, and CF7X templates. Node tags are `cfu-5x-1..2`, `cfu-6x-1..2`, and `cfu-7x-1..2`.
 
-The Config Manager merge actions create these files from the NAS-mounted legacy templates without deleting or modifying the source templates. CF12 retains independent CF1 and CF2 domain pools; CFU retains independent CF5X, CF6X, and CF7X domain pools. Both profiles use the existing `ipv60` pool and a native Xray `roundRobin` balancer across all six nodes. Each proxy outbound is allocated a distinct candidate from the selected pool; duplicates within one config are rejected, while different configs may reuse an IP. Every candidate is checked individually with TCP/443 before activation. Scheduled IP rotation replaces one outbound at a time, and the dashboard exposes a per-node refresh action; all other outbound IPs remain unchanged. Domain-only rotations update one group while preserving all per-outbound IP assignments and the other domain groups. G profiles continue to use their `ipv6` pool.
+The Config Manager merge actions create these files from the NAS-mounted legacy templates without deleting or modifying the source templates. CF12 retains independent CF1 and CF2 domain pools; CFU retains independent CF5X, CF6X, and CF7X domain pools. Both profiles use the existing `lax` pool and a native Xray `roundRobin` balancer across all six nodes. Each proxy outbound is allocated a distinct candidate from the selected pool; duplicates within one config are rejected, while different configs may reuse an IP. Every candidate is checked individually with TCP/443 before activation. Scheduled IP rotation replaces one outbound at a time, and the dashboard exposes a per-node refresh action; all other outbound IPs remain unchanged. Domain-only rotations update one group while preserving all per-outbound IP assignments and the other domain groups. G profiles continue to use their `jpn` pool.
 
 Merged profiles read their domain candidate lists and per-group rotation interval from the existing `settings.yaml` sections named `cf1`, `cf2`, `cf5x`, `cf6x`, and `cf7x`. These sections remain external NAS configuration and are not overwritten by the image.
 
@@ -75,8 +75,8 @@ GeoIP and GeoSite assets are provisioned locally and checked by `GeoManager`; Xr
 ## Migration boundary
 
 - The unified Compose file coordinates deployment only; the two codebases and images remain independent.
-- The legacy IP pool JSON data remains in place and is mounted read-only by Xray Manager.
-- SQLite quality-history import, including the 1,341 older IPv6 daily records, is not yet migrated.
+- IP Pool Manager owns `/data` read/write; on first startup its idempotent migration renames legacy family directories/files and quality-database family labels to `lax` / `jpn`. Xray Manager mounts the same directory read-only.
+- The rename migration preserves the current per-family quality databases and normalizes their family labels. Import of the separate 1,341 older IPv6 daily quality records remains out of scope and must be handled separately.
 - Legacy CFST scanning and pool-refresh scheduling migration status remains subject to separate validation.
 - Production cutover remains pending QNAP validation and explicit acceptance.
 

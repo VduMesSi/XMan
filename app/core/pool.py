@@ -11,7 +11,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-FAMILIES = {"ipv60": 6, "ipv6": 6}
+FAMILIES = {"lax": 6, "jpn": 6}
+LEGACY_FAMILIES = {"ipv60": "lax", "ipv6": "jpn"}
+
+def normalize_family(family: str) -> str:
+    return LEGACY_FAMILIES.get(family, family)
 
 
 def ip_weight(meta: dict[str, Any]) -> float:
@@ -36,7 +40,32 @@ class PoolRepository:
     def _load_overlay(self) -> dict[str, Any]:
         try:
             data = json.loads(self.overlay_path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
+            if not isinstance(data, dict):
+                return {}
+            for old, new in LEGACY_FAMILIES.items():
+                legacy = data.pop(old, None)
+                if not isinstance(legacy, dict):
+                    continue
+                canonical = data.get(new)
+                if not isinstance(canonical, dict):
+                    canonical = {}
+                merged = dict(canonical)
+                for ip, old_meta in legacy.items():
+                    if ip not in canonical:
+                        merged[ip] = old_meta
+                        continue
+                    new_meta = canonical[ip]
+                    if isinstance(old_meta, dict) and isinstance(new_meta, dict):
+                        combined = {**old_meta, **new_meta}
+                        for counter in ("ok", "fail"):
+                            combined[counter] = int(old_meta.get(counter, 0)) + int(new_meta.get(counter, 0))
+                        combined["cool_until"] = max(
+                            float(old_meta.get("cool_until", 0) or 0),
+                            float(new_meta.get("cool_until", 0) or 0),
+                        )
+                        merged[ip] = combined
+                data[new] = merged
+            return data
         except FileNotFoundError:
             return {}
         except (OSError, json.JSONDecodeError):
@@ -58,9 +87,15 @@ class PoolRepository:
                 pass
 
     def _load_family(self, family: str) -> dict[str, Any]:
+        family = normalize_family(family)
         if family not in FAMILIES:
             raise ValueError(f"unsupported pool family: {family}")
         path = self.data_dir / family / f"pool_state_{family}.json"
+        if not path.is_file():
+            old = "ipv60" if family == "lax" else "ipv6"
+            legacy = self.data_dir / old / f"pool_state_{old}.json"
+            if legacy.is_file():
+                path = legacy
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -76,6 +111,7 @@ class PoolRepository:
         return state
 
     def list_candidates(self, family: str, now: float | None = None) -> list[dict[str, Any]]:
+        family = normalize_family(family)
         now = time.time() if now is None else now
         state = self._load_family(family)
         with self._lock:
@@ -111,6 +147,7 @@ class PoolRepository:
         return sorted(result, key=lambda item: item["weight"], reverse=True)
 
     def mark_result(self, family: str, ip: str, success: bool) -> None:
+        family = normalize_family(family)
         addr = ipaddress.ip_address(ip)
         if family not in FAMILIES or addr.version != FAMILIES[family]:
             raise ValueError("IP address family mismatch")
@@ -144,6 +181,11 @@ class PoolRepository:
         quality_dir = self.data_dir / "quality"
         for family in FAMILIES:
             path = quality_dir / f"{family}.sqlite3"
+            if not path.is_file():
+                old = "ipv60" if family == "lax" else "ipv6"
+                legacy = quality_dir / f"{old}.sqlite3"
+                if legacy.is_file():
+                    path = legacy
             counts = {"available": False, "total": 0, "active": 0, "historical": 0}
             if not path.is_file():
                 result[family] = counts

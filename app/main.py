@@ -33,7 +33,7 @@ logging.getLogger().addHandler(fault_history)
 log = logging.getLogger("xray-manager")
 
 def discover_config_files(config_dir: Path) -> dict[str, tuple[str, Path]]:
-    """Discover config_<name>.json files; cf* uses ipv60 and g* uses ipv6."""
+    """Discover config_<name>.json files; cf* uses lax and g* uses jpn."""
     discovered: dict[str, tuple[str, Path]] = {}
     if not config_dir.is_dir():
         log.warning("Config directory does not exist: %s", config_dir)
@@ -47,9 +47,9 @@ def discover_config_files(config_dir: Path) -> dict[str, tuple[str, Path]]:
             log.warning("Ignoring config with invalid name: %s", path.name)
             continue
         if key.startswith("cf"):
-            family = "ipv60"
+            family = "lax"
         elif key.startswith("g"):
-            family = "ipv6"
+            family = "jpn"
         else:
             log.warning("Ignoring config %s: name must start with cf or g to identify its IP pool", path.name)
             continue
@@ -489,8 +489,9 @@ class Manager:
     def rotate(self, family: str, config_key: str | None = None,
                rotate_domain: bool = False) -> dict[str, Any]:
         """Activate a config by probing only its first proxy node, then enabling all nodes."""
-        if family not in ("ipv60", "ipv6"):
-            raise ValueError("family must be ipv60 or ipv6")
+        family = {"ipv60": "lax", "ipv6": "jpn"}.get(family, family)
+        if family not in ("lax", "jpn"):
+            raise ValueError("family must be lax or jpn")
         if config_key is None:
             selected = self.state.get_selected_config()
             if selected not in self.configs or self.configs[selected][0] != family:
