@@ -10,7 +10,7 @@
 ## Phase 1 — Domain model and pool migration
 
 - Define normalized pool, candidate, quality-history, and active-egress models.
-- Support the independent `ipv60` and `ipv6` pools.
+- Support the independent `lax` and `jpn` pools.
 - Copy and validate SQLite data without altering the legacy service.
 
 ## Phase 2 — Xray runtime and health
