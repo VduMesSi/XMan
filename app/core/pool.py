@@ -43,11 +43,26 @@ class PoolRepository:
             if not isinstance(data, dict):
                 return {}
             for old, new in LEGACY_FAMILIES.items():
-                if old in data and new not in data:
-                    data[new] = data.pop(old)
-                elif old in data and new in data:
-                    data[new] = {**data[old], **data[new]}
-                    data.pop(old)
+                legacy = data.pop(old, None)
+                if not isinstance(legacy, dict):
+                    continue
+                canonical = data.get(new)
+                if not isinstance(canonical, dict):
+                    canonical = {}
+                merged = dict(legacy)
+                for ip, old_meta in legacy.items():
+                    new_meta = canonical.get(ip)
+                    if isinstance(old_meta, dict) and isinstance(new_meta, dict):
+                        combined = {**old_meta, **new_meta}
+                        for counter in ("ok", "fail"):
+                            combined[counter] = int(old_meta.get(counter, 0)) + int(new_meta.get(counter, 0))
+                        combined["cool_until"] = max(
+                            float(old_meta.get("cool_until", 0) or 0),
+                            float(new_meta.get("cool_until", 0) or 0),
+                        )
+                        merged[ip] = combined
+                merged.update(canonical)
+                data[new] = merged
             return data
         except FileNotFoundError:
             return {}
