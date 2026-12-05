@@ -264,6 +264,7 @@ async function refreshConfigList(){
  try{
   const configs=await api("/api/v1/configs");
   $("selected-config").textContent=configs.selected||"—";
+  renderPoolSwitches(configs);
   renderConfigOptions(configs);
   renderDomainList(configs);
   $("action").textContent="配置列表已刷新。";
@@ -319,6 +320,7 @@ async function refresh(){
   $("xray-state").textContent=data.xray?.running?"运行中":"未运行";
   $("xray-state").className=data.xray?.running?"ok":"bad";
   $("selected-config").textContent=configs.selected||"—";
+  renderPoolSwitches(configs);
   renderDomainList(configs);
   const faultContainer=$("fault-list");faultContainer.replaceChildren();
   const faults=Array.isArray(data.faults)?data.faults:[];
