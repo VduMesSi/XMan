@@ -36,6 +36,9 @@ h2{font-size:16px;margin:0}.config-list{display:flex;flex-wrap:wrap;gap:9px}
 .metric-label{font-size:12px;color:#94a3b8;margin-bottom:9px}.metric-value{font-size:21px;font-weight:650;overflow-wrap:anywhere}
 .metric-sub{font-size:12px;color:#94a3b8;margin-top:6px}
 .pools{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;color:#cbd5e1;font-size:13px}
+.pool-switch-group{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.pool-switch-group .status-line{margin:0}
+.pool-switch-group button{padding:6px 11px;font-size:12px}
 .status-line{font-size:12px;color:#94a3b8;margin-top:12px}.ok{color:#34d399}.bad{color:#f87171}
 dialog{width:min(420px,calc(100% - 28px));border:1px solid #3b4a60;border-radius:14px;background:#172235;color:#e5e7eb;padding:22px;box-shadow:0 24px 70px #0009}
 dialog::backdrop{background:#020617bb}label{display:block;color:#aab7c8;font-size:13px;margin:14px 0 7px}
@@ -59,6 +62,7 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
 
 <section class="card">
   <div class="section-head"><h2>Config</h2><div style="display:flex;align-items:center;gap:10px"><span id="selected-config" class="status-line">—</span><button id="refresh-configs" class="secondary" type="button" title="刷新配置列表" aria-label="刷新配置列表">↻</button></div></div>
+  <div id="pool-switches" class="pools" style="margin:0 0 12px"></div>
   <div id="config-options" class="config-list">读取中…</div>
   <p id="action"></p>
 </section>
@@ -70,11 +74,12 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
   </div>
   <div class="metrics">
     <div class="metric"><div class="metric-label">Active IP（运行节点）</div><div id="active-ip" class="ip-list"><span class="metric-sub">—</span></div><div id="active-family" class="metric-sub">当前运行配置中的出口地址</div></div>
-    <div class="metric"><div class="metric-label">永久优选库 IP（合计）</div><div id="pool-total" class="metric-value">—</div><div id="pool-breakdown" class="metric-sub">有效 — · 历史 —</div><div class="metric-sub">lax（CF）：<strong id="permanent-lax">—</strong></div><div class="metric-sub">jpn（G）：<strong id="permanent-jpn">—</strong></div></div>
+    <div class="metric"><div class="metric-label">永久优选库 IP（合计）</div><div id="pool-total" class="metric-value">—</div><div id="pool-breakdown" class="metric-sub">有效 — · 历史 —</div><div class="metric-sub">lax（CF）：<strong id="permanent-lax">—</strong></div><div class="metric-sub">jpn（G）：<strong id="permanent-jpn">—</strong></div><div class="metric-sub">fra（备用）：<strong id="permanent-fra">—</strong></div></div>
   </div>
   <div class="pools">
     <span>lax：<strong id="pool-lax">—</strong></span>
     <span>jpn：<strong id="pool-jpn">—</strong></span>
+    <span>fra：<strong id="pool-fra">—</strong></span>
     <span>Xray：<strong id="xray-state">—</strong></span>
     <span>运行时长：<strong id="ip-uptime">—</strong></span>
   </div>
@@ -210,6 +215,36 @@ function setConnection(message,ok){
  $("connection").textContent=message;
  $("connection").className="status-line "+(ok?"ok":"bad");
 }
+function renderPoolSwitches(configs){
+ const container=$("pool-switches");container.replaceChildren();
+ const selections=configs.pool_selections||{cf:"lax",g:"jpn"};
+ [{key:"cf",label:"CF 池",options:[["lax","LAX"],["fra","FRA"]]},{key:"g",label:"G 池",options:[["jpn","JPN"],["fra","FRA"]]}].forEach(group=>{
+  const wrap=document.createElement("div");wrap.className="pool-switch-group";
+  const label=document.createElement("span");label.className="status-line";label.textContent=group.label+"：";wrap.appendChild(label);
+  group.options.forEach(([family,name])=>{
+   const button=document.createElement("button");button.type="button";
+   button.className=selections[group.key]===family?"selected":"secondary";
+   button.textContent=name;button.disabled=selections[group.key]===family;
+   button.title="切换"+group.label+"到"+name+"，立即分配并应用新 IP";
+   button.onclick=()=>switchPool(group.key,family);wrap.appendChild(button);
+  });
+  container.appendChild(wrap);
+ });
+}
+async function switchPool(group,family){
+ const buttons=[...$("pool-switches").querySelectorAll("button")];buttons.forEach(item=>item.disabled=true);
+ try{
+  const configs=await api("/api/v1/configs");
+  const current=configs.configs.find(item=>item.active&&item.key.startsWith(group));
+  const target=current||configs.configs.find(item=>item.key.startsWith(group));
+  if(!target)throw new Error("没有可用的"+group.toUpperCase()+"配置");
+  $("action").textContent="正在切换"+group.toUpperCase()+"池到"+family.toUpperCase()+"，正在分配新 IP 并验证 Xray…";
+  await api("/api/v1/configs/"+encodeURIComponent(target.key)+"/pool/"+family,{method:"POST",timeoutMs:120000});
+  await refresh();$("action").textContent=group.toUpperCase()+" 已切换到 "+family.toUpperCase()+"，新 IP 已应用。";
+ }catch(error){
+  await refresh();$("action").textContent="切换失败："+error.message+"。已保留原运行配置，请查看近期故障。";
+ }finally{buttons.forEach(item=>item.disabled=false);}
+}
 function renderConfigOptions(configs){
  const container=$("config-options");container.replaceChildren();
  if(!configs.configs?.length){container.textContent="—";}
@@ -229,6 +264,7 @@ async function refreshConfigList(){
  try{
   const configs=await api("/api/v1/configs");
   $("selected-config").textContent=configs.selected||"—";
+  renderPoolSwitches(configs);
   renderConfigOptions(configs);
   renderDomainList(configs);
   $("action").textContent="配置列表已刷新。";
@@ -255,32 +291,36 @@ async function refresh(){
    ipContainer.appendChild(chip);
   });
   else ipContainer.textContent="暂无运行节点";
-  $("active-family").textContent=(active.active_family||"—")+" · "+(active.config_key||"未选择配置");
+  $("active-family").textContent="当前池："+String(active.active_family||"—").toUpperCase()+" · 配置："+(active.config_key||"未选择配置");
   const updated=Number(active.ip_updated_at||active.updated_at);
   $("ip-uptime").textContent=updated>0?duration(Math.max(0,Date.now()/1000-updated)):"—";
-  const total60=Number(pools.lax?.total||0),total6=Number(pools.jpn?.total||0);
+  const total60=Number(pools.lax?.total||0),total6=Number(pools.jpn?.total||0),totalFra=Number(pools.fra?.total||0);
   $("pool-lax").textContent=Number(pools.lax?.available||0)+" 可用 / "+total60+" 总计";
   $("pool-jpn").textContent=Number(pools.jpn?.available||0)+" 可用 / "+total6+" 总计";
+  $("pool-fra").textContent=Number(pools.fra?.available||0)+" 可用 / "+totalFra+" 总计";
   const permanent=data.permanent_ips||{};
-  const permanent60=permanent.lax||{},permanent6=permanent.jpn||{};
-  if(permanent60.available===true&&permanent6.available===true){
-   const permanentTotal=Number(permanent60.total||0)+Number(permanent6.total||0);
-   const permanentActive=Number(permanent60.active||0)+Number(permanent6.active||0);
-   const permanentHistorical=Number(permanent60.historical||0)+Number(permanent6.historical||0);
+  const permanent60=permanent.lax||{},permanent6=permanent.jpn||{},permanentFra=permanent.fra||{};
+  if(permanent60.available===true&&permanent6.available===true&&permanentFra.available===true){
+   const permanentTotal=Number(permanent60.total||0)+Number(permanent6.total||0)+Number(permanentFra.total||0);
+   const permanentActive=Number(permanent60.active||0)+Number(permanent6.active||0)+Number(permanentFra.active||0);
+   const permanentHistorical=Number(permanent60.historical||0)+Number(permanent6.historical||0)+Number(permanentFra.historical||0);
    $("pool-total").textContent=permanentTotal;
    $("pool-breakdown").textContent="有效 "+permanentActive+" · 历史 "+permanentHistorical;
    $("permanent-lax").textContent=Number(permanent60.total||0)+" 总计 · "+Number(permanent60.active||0)+" 有效 · "+Number(permanent60.historical||0)+" 历史";
    $("permanent-jpn").textContent=Number(permanent6.total||0)+" 总计 · "+Number(permanent6.active||0)+" 有效 · "+Number(permanent6.historical||0)+" 历史";
+   $("permanent-fra").textContent=Number(permanentFra.total||0)+" 总计 · "+Number(permanentFra.active||0)+" 有效 · "+Number(permanentFra.historical||0)+" 历史";
   }else{
    $("pool-total").textContent="—";
    $("pool-breakdown").textContent="永久库数据库暂不可用";
    $("permanent-lax").textContent=permanent60.available===true?"可用":"数据库暂不可用";
    $("permanent-jpn").textContent=permanent6.available===true?"可用":"数据库暂不可用";
+   $("permanent-fra").textContent=permanentFra.available===true?"可用":"数据库暂不可用";
   }
   $("access-hint").textContent="HTTP "+(access.http_port??"—")+" · SOCKS5 "+(access.socks5_port??"—")+" · API "+(access.api_port??"—");
   $("xray-state").textContent=data.xray?.running?"运行中":"未运行";
   $("xray-state").className=data.xray?.running?"ok":"bad";
   $("selected-config").textContent=configs.selected||"—";
+  renderPoolSwitches(configs);
   renderDomainList(configs);
   const faultContainer=$("fault-list");faultContainer.replaceChildren();
   const faults=Array.isArray(data.faults)?data.faults:[];

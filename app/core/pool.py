@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-FAMILIES = {"lax": 6, "jpn": 6}
+FAMILIES = {"lax": 6, "jpn": 6, "fra": 6}
 LEGACY_FAMILIES = {"ipv60": "lax", "ipv6": "jpn"}
 
 def normalize_family(family: str) -> str:
@@ -92,10 +92,11 @@ class PoolRepository:
             raise ValueError(f"unsupported pool family: {family}")
         path = self.data_dir / family / f"pool_state_{family}.json"
         if not path.is_file():
-            old = "ipv60" if family == "lax" else "ipv6"
-            legacy = self.data_dir / old / f"pool_state_{old}.json"
-            if legacy.is_file():
-                path = legacy
+            old = {"lax": "ipv60", "jpn": "ipv6"}.get(family)
+            if old:
+                legacy = self.data_dir / old / f"pool_state_{old}.json"
+                if legacy.is_file():
+                    path = legacy
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -182,10 +183,11 @@ class PoolRepository:
         for family in FAMILIES:
             path = quality_dir / f"{family}.sqlite3"
             if not path.is_file():
-                old = "ipv60" if family == "lax" else "ipv6"
-                legacy = quality_dir / f"{old}.sqlite3"
-                if legacy.is_file():
-                    path = legacy
+                old = {"lax": "ipv60", "jpn": "ipv6"}.get(family)
+                if old:
+                    legacy = quality_dir / f"{old}.sqlite3"
+                    if legacy.is_file():
+                        path = legacy
             counts = {"available": False, "total": 0, "active": 0, "historical": 0}
             if not path.is_file():
                 result[family] = counts
