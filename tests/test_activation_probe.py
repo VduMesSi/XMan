@@ -41,7 +41,7 @@ class FakePools:
 
 class FakeState:
     def __init__(self):
-        self.active = {"active_family": "ipv6", "config_key": "g1", "node_ips": {}}
+        self.active = {"active_family": "jpn", "config_key": "g1", "node_ips": {}}
         self.saved = None
 
     def get(self):
@@ -80,7 +80,7 @@ class FirstNodeActivationTests(unittest.TestCase):
             "credentials": {"http_user": "user", "http_password": "password"},
             "g1": {"domains": []},
         }
-        manager.configs = {"g1": ("ipv6", path)}
+        manager.configs = {"g1": ("jpn", path)}
         manager.geo = type("Geo", (), {"status": lambda self: {"ready": True}})()
         manager.pools = FakePools(candidate_count)
         manager.state = FakeState()
