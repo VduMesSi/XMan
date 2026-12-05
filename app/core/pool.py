@@ -49,9 +49,12 @@ class PoolRepository:
                 canonical = data.get(new)
                 if not isinstance(canonical, dict):
                     canonical = {}
-                merged = dict(legacy)
+                merged = dict(canonical)
                 for ip, old_meta in legacy.items():
-                    new_meta = canonical.get(ip)
+                    if ip not in canonical:
+                        merged[ip] = old_meta
+                        continue
+                    new_meta = canonical[ip]
                     if isinstance(old_meta, dict) and isinstance(new_meta, dict):
                         combined = {**old_meta, **new_meta}
                         for counter in ("ok", "fail"):
@@ -61,7 +64,6 @@ class PoolRepository:
                             float(new_meta.get("cool_until", 0) or 0),
                         )
                         merged[ip] = combined
-                merged.update(canonical)
                 data[new] = merged
             return data
         except FileNotFoundError:
