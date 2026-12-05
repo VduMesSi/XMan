@@ -147,7 +147,9 @@ class Manager:
         if family not in allowed[group]:
             raise ValueError(f"pool {family!r} is not available for {group.upper()} configs")
         previous = self.state.get_pool_selections()[group]
-        if previous == family and self.state.get().get("config_key") == config_key:
+        active_state = self.state.get()
+        if (previous == family and active_state.get("config_key") == config_key
+                and active_state.get("active_family") == family):
             return {"ok": True, "config": config_key, "family": family,
                     "unchanged": True, "ip": self.state.get().get("active_ip")}
         self.state.set_pool_selection(group, family)
@@ -374,7 +376,7 @@ class Manager:
             log.error("No usable config_*.json files found in %s", self.config_dir)
             return False
         family = self.effective_family(selected)
-        if saved_selection == selected:
+        if saved_selection == selected and self.state.get().get("active_family") == family:
             try:
                 if self.xray.start_existing():
                     log.info("Restored last-known-good Xray config (%s)", selected)
