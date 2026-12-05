@@ -8,22 +8,20 @@ services:
       TZ: Asia/Taipei
       DATA_DIR: /data
       API_TOKEN: ${IP_POOL_API_TOKEN:?set IP_POOL_API_TOKEN in .env.unified}
-      XMAN_SETTINGS_FILE: /config/settings.yaml
       POOL_MAX: "30"
       POOL_MIN: "12"
       ADD_PER_REFRESH: "5"
       FRESH_TOP: "60"
       IPV6_SCAN_TARGET: "1500"
-      HTTPS_TIMEOUT: "3"
-      HTTPS_ATTEMPTS: "4"
-      HTTPS_CONCURRENCY: "20"
+      TCP_TIMEOUT: "3"
+      TCP_ATTEMPTS: "4"
+      TCP_CONCURRENCY: "20"
       COOLDOWN_MIN: "21600"
       COOLDOWN_MAX: "86400"
       BURN_SECONDS: "259200"
       SCHEDULER_ENABLED: "true"
     volumes:
       - ${IP_POOL_HOME:?set IP_POOL_HOME in .env.unified}/data:/data
-      - ./config/settings.yaml:/config/settings.yaml:ro
     security_opt:
       - no-new-privileges:true
 
