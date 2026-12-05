@@ -489,6 +489,7 @@ class Manager:
     def rotate(self, family: str, config_key: str | None = None,
                rotate_domain: bool = False) -> dict[str, Any]:
         """Activate a config by probing only its first proxy node, then enabling all nodes."""
+        family = {"ipv60": "lax", "ipv6": "jpn"}.get(family, family)
         if family not in ("lax", "jpn"):
             raise ValueError("family must be lax or jpn")
         if config_key is None:
