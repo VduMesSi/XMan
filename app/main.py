@@ -127,6 +127,38 @@ class Manager:
         self._settings_file_signature = signature
         log.info("Reloaded settings from %s", path)
 
+    @staticmethod
+    def pool_group_for_config(config_key: str) -> str:
+        if config_key.startswith("cf"):
+            return "cf"
+        if config_key.startswith("g"):
+            return "g"
+        raise ValueError(f"cannot determine pool group for config: {config_key}")
+
+    def effective_family(self, config_key: str) -> str:
+        return self.state.get_pool_selections()[self.pool_group_for_config(config_key)]
+
+    def switch_pool(self, config_key: str, family: str) -> dict[str, Any]:
+        self.refresh_configs()
+        if config_key not in self.configs:
+            raise ValueError(f"unknown config: {config_key}")
+        group = self.pool_group_for_config(config_key)
+        allowed = {"cf": ("lax", "fra"), "g": ("jpn", "fra")}
+        if family not in allowed[group]:
+            raise ValueError(f"pool {family!r} is not available for {group.upper()} configs")
+        previous = self.state.get_pool_selections()[group]
+        if previous == family and self.state.get().get("config_key") == config_key:
+            return {"ok": True, "config": config_key, "family": family,
+                    "unchanged": True, "ip": self.state.get().get("active_ip")}
+        self.state.set_pool_selection(group, family)
+        try:
+            result = self.rotate(family, config_key)
+            result["pool_switched"] = True
+            return result
+        except Exception:
+            self.state.set_pool_selection(group, previous)
+            raise
+
     def domains_for(self, config_key: str | None) -> list[str]:
         """Read and validate the optional domain list for the active config key."""
         if not config_key:
@@ -341,7 +373,7 @@ class Manager:
         if selected is None:
             log.error("No usable config_*.json files found in %s", self.config_dir)
             return False
-        family = self.configs[selected][0]
+        family = self.effective_family(selected)
         if saved_selection == selected:
             try:
                 if self.xray.start_existing():
@@ -407,7 +439,7 @@ class Manager:
         if selected is None:
             log.error("No usable config_*.json files found; cannot recover Xray")
             return False
-        self.rotate(self.configs[selected][0], selected)
+        self.rotate(self.effective_family(selected), selected)
         return True
 
     @staticmethod
@@ -459,8 +491,9 @@ class Manager:
         active = self.state.get()
         return {
             "selected": selected,
+            "pool_selections": self.state.get_pool_selections(),
             "configs": [
-                {"key": key, "family": family, "filename": path.name,
+                {"key": key, "family": family, "pool": self.effective_family(key), "filename": path.name,
                  "available": path.is_file(),
                  "selected": key == selected,
                  "active": key == active.get("config_key"),
@@ -481,7 +514,7 @@ class Manager:
         self.refresh_configs()
         if config_key not in self.configs:
             raise ValueError(f"unknown config: {config_key}")
-        family = self.configs[config_key][0]
+        family = self.effective_family(config_key)
         result = self.rotate(family, config_key)
         result["config"] = config_key
         return result
@@ -490,15 +523,15 @@ class Manager:
                rotate_domain: bool = False) -> dict[str, Any]:
         """Activate a config by probing only its first proxy node, then enabling all nodes."""
         family = {"ipv60": "lax", "ipv6": "jpn"}.get(family, family)
-        if family not in ("lax", "jpn"):
-            raise ValueError("family must be lax or jpn")
+        if family not in ("lax", "jpn", "fra"):
+            raise ValueError("family must be lax, jpn, or fra")
         if config_key is None:
             selected = self.state.get_selected_config()
-            if selected not in self.configs or self.configs[selected][0] != family:
-                selected = next((key for key, (pool_family, _) in self.configs.items()
-                                 if pool_family == family), None)
+            if selected not in self.configs or self.effective_family(selected) != family:
+                selected = next((key for key in self.configs
+                                 if self.effective_family(key) == family), None)
             config_key = selected
-        if config_key not in self.configs or self.configs[config_key][0] != family:
+        if config_key not in self.configs or self.effective_family(config_key) != family:
             raise ValueError(f"no available config for IP pool family {family}")
         if not self.geo.status()["ready"]:
             raise RuntimeError("GeoIP/GeoSite data is not ready; update Geo assets before activating Xray")
@@ -642,7 +675,7 @@ class Manager:
             active = self.state.get()
             if active.get("config_key") != config_key or not active.get("active_ip"):
                 raise RuntimeError("active config changed; node rotation skipped")
-            family = self.configs[config_key][0]
+            family = self.effective_family(config_key)
             base_path = self.configs[config_key][1]
             if not base_path.is_file():
                 raise FileNotFoundError(f"Missing {config_key} template: {base_path}")
@@ -942,7 +975,7 @@ async def rotation_scheduler() -> None:
                 log.error("No config_*.json files available; scheduled rotation skipped")
                 next_rotation = time.monotonic() + random.uniform(120, 300)
             else:
-                family = manager.configs[selected][0]
+                family = manager.effective_family(selected)
                 try:
                     active = manager.state.get()
                     node_ips = active.get("node_ips", {}) if active.get("config_key") == selected else {}
@@ -1065,6 +1098,17 @@ async def activate_config(config_key: str) -> dict[str, Any]:
         return result
     except (ValueError, LookupError, FileNotFoundError, RuntimeError, OSError) as exc:
         log.warning("Config activation failed: key=%s error=%s", config_key, exc)
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/configs/{config_key}/pool/{family}", dependencies=[Depends(require_token)])
+async def switch_config_pool(config_key: str, family: str) -> dict[str, Any]:
+    try:
+        result = await asyncio.to_thread(manager.switch_pool, config_key, family)
+        scheduler_wakeup.set()
+        return result
+    except (ValueError, LookupError, FileNotFoundError, RuntimeError, OSError) as exc:
+        log.warning("IP pool switch failed: config=%s family=%s error=%s", config_key, family, exc)
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
