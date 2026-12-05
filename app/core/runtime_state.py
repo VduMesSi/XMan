@@ -22,6 +22,13 @@ class RuntimeState:
                 return {}
             family = data.get("active_family")
             data["active_family"] = {"ipv60": "lax", "ipv6": "jpn"}.get(family, family)
+            selections = data.get("pool_selections", {})
+            if not isinstance(selections, dict):
+                selections = {}
+            data["pool_selections"] = {
+                "cf": selections.get("cf") if selections.get("cf") in ("lax", "fra") else "lax",
+                "g": selections.get("g") if selections.get("g") in ("jpn", "fra") else "jpn",
+            }
             return data
         except (OSError, json.JSONDecodeError):
             return {}
@@ -34,6 +41,28 @@ class RuntimeState:
         with self._lock:
             value = self._data.get("selected_config")
             return value if isinstance(value, str) and value else None
+
+    def get_pool_selections(self) -> dict[str, str]:
+        with self._lock:
+            selections = self._data.get("pool_selections", {})
+            if not isinstance(selections, dict):
+                selections = {}
+            return {
+                "cf": selections.get("cf") if selections.get("cf") in ("lax", "fra") else "lax",
+                "g": selections.get("g") if selections.get("g") in ("jpn", "fra") else "jpn",
+            }
+
+    def set_pool_selection(self, group: str, family: str) -> None:
+        allowed = {"cf": ("lax", "fra"), "g": ("jpn", "fra")}
+        if group not in allowed or family not in allowed[group]:
+            raise ValueError(f"pool {family!r} is not valid for config group {group!r}")
+        with self._lock:
+            selections = self._data.setdefault("pool_selections", {"cf": "lax", "g": "jpn"})
+            if not isinstance(selections, dict):
+                selections = {"cf": "lax", "g": "jpn"}
+                self._data["pool_selections"] = selections
+            selections[group] = family
+            self._save()
 
     def get_domain_states(self, config_key: str) -> dict[str, str]:
         with self._lock:
@@ -49,8 +78,8 @@ class RuntimeState:
         if not isinstance(config_key, str) or not config_key:
             raise ValueError("config_key must be a non-empty string")
         family = {"ipv60": "lax", "ipv6": "jpn"}.get(family, family)
-        if family not in ("lax", "jpn"):
-            raise ValueError("family must be lax or jpn")
+        if family not in ("lax", "jpn", "fra"):
+            raise ValueError("family must be lax, jpn, or fra")
         with self._lock:
             previous_domain = self._data.get("active_domain")
             previous_config = self._data.get("config_key")
