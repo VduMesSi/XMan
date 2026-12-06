@@ -1164,11 +1164,8 @@ async def status() -> dict[str, Any]:
         "window_end": "23:59",
     }
     if not rotation_active:
-        resume_at = datetime.now(ROTATION_TIMEZONE).replace(
-            hour=8, minute=15, second=0, microsecond=0
-        )
-        if datetime.now(ROTATION_TIMEZONE).time().replace(tzinfo=None) >= datetime_time(8, 15):
-            resume_at += timedelta(days=1)
+        local_now = datetime.now(ROTATION_TIMEZONE)
+        resume_at = local_now.replace(hour=8, minute=15, second=0, microsecond=0)
         rotation_status["resume_at"] = resume_at.isoformat()
     return {"active": manager.state.get(), "runtime_ips": list(dict.fromkeys(runtime_node_ips.values())),
             "runtime_node_ips": runtime_node_ips,
