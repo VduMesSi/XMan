@@ -11,8 +11,7 @@ import secrets
 import socket
 import threading
 import time
-from datetime import datetime, time as datetime_time, timedelta
-from zoneinfo import ZoneInfo
+from datetime import datetime, time as datetime_time, timedelta, timezone
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -33,7 +32,7 @@ logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 fault_history = FaultHistory()
 logging.getLogger().addHandler(fault_history)
 log = logging.getLogger("xray-manager")
-ROTATION_TIMEZONE = ZoneInfo("Asia/Taipei")
+ROTATION_TIMEZONE = timezone(timedelta(hours=8), "Asia/Taipei")
 
 def discover_config_files(config_dir: Path) -> dict[str, tuple[str, Path]]:
     """Discover config_<name>.json files; cf* uses lax and g* uses jpn."""
