@@ -13,7 +13,11 @@ h1{font-size:25px;margin:0}.header-actions{display:flex;align-items:center;gap:1
 button{border:0;border-radius:8px;padding:10px 15px;background:#2563eb;color:#fff;font-weight:600;cursor:pointer}
 button.secondary{background:#334155}button:disabled{opacity:.5;cursor:wait}
 .card{background:#172235;border:1px solid #29384e;border-radius:14px;padding:18px;margin:14px 0}
-.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:12px}
+.status-summary{display:flex;align-items:center;gap:32px;flex-wrap:wrap}
+.status-item{display:flex;align-items:center;gap:12px;white-space:nowrap}
+.status-item-label{font-size:13px;color:#94a3b8;font-weight:600}
+.status-item-value{font-size:13px;font-weight:650}
 h2{font-size:16px;margin:0}.config-layout{display:grid;grid-template-columns:1.15fr .9fr 1fr;gap:12px;align-items:start}
 .config-column{min-width:0;background:#101b2d;border:1px solid #29384e;border-radius:10px;padding:11px}
 .config-column-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
@@ -79,10 +83,9 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
 
 <section class="card">
   <div class="section-head">
-    <div style="display:flex;align-items:center;gap:12px"><h2>运行状态</h2><span id="xray-state" class="status-line">Xray：—</span></div>
+    <div class="status-summary"><h2>运行状态</h2><div class="status-item"><span class="status-item-label">Xray状态</span><span id="xray-state" class="status-item-value">—</span></div><div class="status-item"><span class="status-item-label">活动</span><span id="rotation-state" class="status-item-value">—</span></div></div>
     <button id="refresh" class="secondary" type="button" title="刷新">↻</button>
   </div>
-  <div id="rotation-status" class="rotation-status sleeping" role="status" aria-live="polite"><span class="rotation-dot"></span><span>自动轮换状态读取中…</span></div>
   <div class="metrics">
     <div class="metric"><div class="metric-label">Active IP（运行节点）</div><div id="active-ip" class="ip-list"><span class="metric-sub">—</span></div><div id="active-family" class="metric-sub">当前运行配置中的出口地址</div></div>
     <div class="metric"><div class="metric-label">永久优选库 IP（合计）</div><div id="pool-total" class="metric-value">—</div><div id="pool-breakdown" class="metric-sub">有效 — · 历史 —</div><div class="metric-sub">lax（CF）：<strong id="permanent-lax">—</strong></div><div class="metric-sub">jpn（G）：<strong id="permanent-jpn">—</strong></div><div class="metric-sub">fra（备用）：<strong id="permanent-fra">—</strong></div></div>
@@ -226,13 +229,9 @@ function renderRotationStatus(){
  const hour=Number(parts.find(part=>part.type==="hour")?.value||0);
  const minute=Number(parts.find(part=>part.type==="minute")?.value||0);
  const active=hour>8||(hour===8&&minute>=15);
- const banner=$("rotation-status");
- banner.classList.toggle("sleeping",!active);
- banner.replaceChildren();
- const dot=document.createElement("span");dot.className="rotation-dot";
- const label=document.createElement("span");
- label.textContent=active?"自动轮换：活动中（08:15–23:59，台湾时间）":"自动轮换：休眠中 · 每日 08:15 恢复（台湾时间）";
- banner.append(dot,label);
+ const state=$("rotation-state");
+ state.textContent=active?"活动中":"休眠中";
+ state.className="status-item-value "+(active?"ok":"");
 }
 function setConnection(message,ok){
  $("connection").textContent=message;
