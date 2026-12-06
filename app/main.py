@@ -406,6 +406,9 @@ class Manager:
                     return True
             except Exception:
                 log.exception("Could not restore previous Xray config")
+        if not self.rotation_window_open():
+            log.info("Initial automatic Xray activation deferred until 08:15 Asia/Taipei")
+            return False
         if not self.wan_alive(socket.AF_INET6):
             log.warning("WAN unavailable during bootstrap; preserving prior state without blaming an IP")
             return False
@@ -972,6 +975,10 @@ scheduler_wakeup = asyncio.Event()
 
 async def rotation_scheduler() -> None:
     while True:
+        # Restore an already-committed Xray config at any hour; bootstrap itself
+        # defers any new IP/config activation until the automatic window opens.
+        if await asyncio.to_thread(manager.bootstrap):
+            break
         if not manager.rotation_window_open():
             delay = manager.seconds_until_rotation_window()
             log.info("Automatic IP/domain rotation is paused; next window opens at 08:15 Asia/Taipei")
@@ -980,10 +987,8 @@ async def rotation_scheduler() -> None:
             except asyncio.TimeoutError:
                 pass
             scheduler_wakeup.clear()
-            continue
-        if await asyncio.to_thread(manager.bootstrap):
-            break
-        await asyncio.sleep(random.uniform(120, 240))
+        else:
+            await asyncio.sleep(random.uniform(120, 240))
 
     next_rotation = time.monotonic() + manager.next_rotation_delay()
     scheduled_config = manager.state.get_selected_config()
