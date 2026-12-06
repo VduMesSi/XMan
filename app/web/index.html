@@ -216,6 +216,19 @@ function duration(seconds){
  const days=Math.floor(seconds/86400),hours=Math.floor(seconds%86400/3600),minutes=Math.floor(seconds%3600/60);
  return days?days+"天 "+hours+"小时":hours?hours+"小时 "+minutes+"分":minutes+"分钟";
 }
+function renderRotationStatus(){
+ const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+ const hour=Number(parts.find(part=>part.type==="hour")?.value||0);
+ const minute=Number(parts.find(part=>part.type==="minute")?.value||0);
+ const active=hour>8||(hour===8&&minute>=15);
+ const banner=$("rotation-status");
+ banner.classList.toggle("sleeping",!active);
+ banner.replaceChildren();
+ const dot=document.createElement("span");dot.className="rotation-dot";
+ const label=document.createElement("span");
+ label.textContent=active?"自动轮换：活动中（08:15–23:59，台湾时间）":"自动轮换：休眠中 · 每日 08:15 恢复（台湾时间）";
+ banner.append(dot,label);
+}
 function setConnection(message,ok){
  $("connection").textContent=message;
  $("connection").className="status-line "+(ok?"ok":"bad");
@@ -284,16 +297,7 @@ async function refresh(){
  try{
   const [data,configs]=await Promise.all([api("/api/v1/status"),api("/api/v1/configs")]);
   const active=data.active||{},pools=data.pools||{},access=data.access||{};
-  const rotation=data.automatic_rotation||{};
-  const rotationBanner=$("rotation-status");
-  rotationBanner.classList.toggle("sleeping",!rotation.active);
-  const rotationText=rotation.active
-   ?"自动轮换：活动中（08:15–23:59，台湾时间）"
-   :"自动轮换：休眠中 · 每日 08:15 恢复（台湾时间）";
-  rotationBanner.replaceChildren();
-  const rotationDot=document.createElement("span");rotationDot.className="rotation-dot";
-  const rotationLabel=document.createElement("span");rotationLabel.textContent=rotationText;
-  rotationBanner.append(rotationDot,rotationLabel);
+  renderRotationStatus();
   // Display actual addresses read from Xray's loaded runtime config.
   const runtimeNodes=data.runtime_node_ips&&typeof data.runtime_node_ips==="object"
    ?Object.entries(data.runtime_node_ips):[];
@@ -410,6 +414,8 @@ $("fault-toggle").onclick=()=>{
 $("refresh").onclick=refresh;
 $("refresh-configs").onclick=refreshConfigList;
 $("refresh-domains").onclick=refreshDomains;
+renderRotationStatus();
+setInterval(renderRotationStatus,30000);
 if(token)refresh();else setConnection("请设置 Token",false);
 </script>
 </body>
