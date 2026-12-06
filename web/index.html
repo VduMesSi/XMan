@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Xray Manager</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0b1220;color:#e5e7eb}
+*{box-sizing:border-box}body{margin:0;padding:28px 22px;max-width:1080px;margin-inline:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:4px}.header-actions{display:flex;align-items:center;gap:10px;flex:0 0 170px;justify-content:flex-end}
+h1{font-size:25px;margin:0}.header-actions{display:flex;align-items:center;gap:10px}.page-tabs{display:flex;gap:6px;margin-right:auto;margin-left:24px}.page-tab{display:inline-block;padding:8px 14px;border-radius:8px;background:#1e293b;color:#cbd5e1;text-decoration:none;font-size:13px;font-weight:650}.page-tab.active{background:#2563eb;color:#fff}
+.access-hint{font-size:12px;color:#94a3b8;margin:0 0 20px}
+button{border:0;border-radius:8px;padding:10px 15px;background:#2563eb;color:#fff;font-weight:600;cursor:pointer}
+button.secondary{background:#334155}button:disabled{opacity:.5;cursor:wait}
+.card{background:#172235;border:1px solid #29384e;border-radius:14px;padding:18px;margin:14px 0}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+h2{font-size:16px;margin:0}.config-layout{display:grid;grid-template-columns:1.15fr .9fr 1fr;gap:12px;align-items:start}
+.config-column{min-width:0;background:#101b2d;border:1px solid #29384e;border-radius:10px;padding:11px}
+.config-column-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.config-column-title{font-size:13px;font-weight:700;color:#cbd5e1}
+.config-list{display:flex;flex-wrap:wrap;gap:7px}
+.config-list button{margin:0;padding:8px 11px;font-size:12px}.config-list button.selected{background:#0f766e}
+.config-column .pool-switch-group{gap:5px}.config-column .pool-switch-group .status-line{font-size:11px}.config-column .pool-switch-group button{padding:5px 8px;font-size:11px}
+@media(max-width:720px){.config-layout{grid-template-columns:1fr 1fr}.config-column:nth-child(3){grid-column:1 / -1}}
+@media(max-width:460px){.config-layout{grid-template-columns:1fr}.config-column:nth-child(3){grid-column:1}}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ip-list{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,minmax(0,auto));grid-auto-columns:minmax(0,1fr);gap:6px;align-items:start;min-width:0}
+.ip-chip{font-size:13px;font-weight:600;background:#1e3a5f;color:#bfdbfe;padding:5px 8px;border-radius:6px;overflow-wrap:anywhere;display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;width:100%}.ip-chip button{margin-left:2px;padding:2px 6px;border-radius:5px;background:#334155;font-size:11px;line-height:1.4}
+.domain-list{display:flex;flex-direction:column;gap:10px}.domain-family-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px}.domain-family-row.cf-merged{width:100%}.domain-family-row.ordinary-row{gap:8px}.domain-family-row.ordinary-row .domain-item{flex:0 1 auto;min-width:120px}.domain-family-row.cf-merged .domain-item{width:100%}.domain-groups-inline{display:flex;align-items:center;gap:16px;flex-wrap:nowrap;min-width:0}.domain-group-inline{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;white-space:nowrap;margin:0}.domain-group-inline .domain-key{margin:0}.domain-group-inline .domain-name{padding:0;font-size:12px}.domain-group-inline button{padding:3px 7px;font-size:11px;flex:0 0 auto}@media(max-width:600px){.domain-groups-inline{flex-wrap:wrap;gap:8px 14px}}
+.domain-item{background:#101b2d;border:1px solid #29384e;border-radius:9px;padding:11px;min-width:0}
+.domain-key{font-weight:650;color:#cbd5e1;margin-bottom:7px}
+.domain-name{font-size:13px;color:#94a3b8;overflow-wrap:anywhere;padding:3px 0}
+.domain-name.current{color:#34d399}
+.fault-list{display:grid;gap:9px}
+.fault-item{border-left:3px solid #f59e0b;background:#101b2d;padding:9px 11px;border-radius:5px;min-width:0}
+.fault-item.compact{display:flex;align-items:center;gap:9px;min-height:38px;padding:7px 11px}
+.fault-summary{font-size:12px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.fault-meta{font-size:11px;color:#94a3b8;margin-bottom:4px}
+.fault-message{font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}
+.fault-toggle{flex:0 0 auto;padding:5px 9px;font-size:12px}
+.fault-empty{color:#94a3b8;font-size:13px}
+.metric{background:#101b2d;border:1px solid #29384e;border-radius:11px;padding:15px;min-width:0}
+.metric-label{font-size:12px;color:#94a3b8;margin-bottom:9px}.metric-value{font-size:21px;font-weight:650;overflow-wrap:anywhere}
+.metric-sub{font-size:12px;color:#94a3b8;margin-top:6px}
+.pools{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;color:#cbd5e1;font-size:13px}
+.pool-switch-group{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.pool-switch-group .status-line{margin:0}
+.pool-switch-group button{padding:6px 11px;font-size:12px}
+.status-line{font-size:12px;color:#94a3b8;margin-top:12px}.ok{color:#34d399}.bad{color:#f87171}
+.rotation-status{display:flex;align-items:center;gap:9px;padding:10px 12px;margin:0 0 14px;border:1px solid #14532d;border-radius:9px;background:#10271f;color:#86efac;font-size:13px;font-weight:650}
+.rotation-status.sleeping{border-color:#475569;background:#1e293b;color:#cbd5e1}
+.rotation-dot{width:8px;height:8px;border-radius:50%;background:#34d399;flex:0 0 auto}
+.rotation-status.sleeping .rotation-dot{background:#94a3b8}
+dialog{width:min(420px,calc(100% - 28px));border:1px solid #3b4a60;border-radius:14px;background:#172235;color:#e5e7eb;padding:22px;box-shadow:0 24px 70px #0009}
+dialog::backdrop{background:#020617bb}label{display:block;color:#aab7c8;font-size:13px;margin:14px 0 7px}
+input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:11px;border-radius:8px}
+.dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
+#action{font-size:12px;color:#fca5a5;margin:12px 0 0;white-space:pre-wrap}
+@media(max-width:720px){body{padding:18px 14px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric-value{font-size:18px}}
+@media(max-width:380px){.metrics{grid-template-columns:1fr 1fr}.metric{padding:12px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Xray Manager</h1>
+  <nav class="page-tabs"><a class="page-tab active" href="/">Dashboard</a><a class="page-tab" href="/config">Config Manager</a></nav>
+  <div class="header-actions">
+    <span id="connection" class="status-line">未连接</span>
+    <button id="token-open" class="secondary" type="button">Token</button>
+  </div>
+</header>
+<p id="access-hint" class="access-hint">HTTP 7578 · SOCKS5 7579 · API 7580</p>
+
+<section class="card">
+  <div class="section-head"><h2>Config</h2><div style="display:flex;align-items:center;gap:10px"><span id="selected-config" class="status-line">—</span><button id="refresh-configs" class="secondary" type="button" title="刷新配置列表" aria-label="刷新配置列表">↻</button></div></div>
+  <div id="config-layout" class="config-layout"><div class="config-column"><div class="config-column-head"><span class="config-column-title">CF 标准配置</span></div><div class="config-list">读取中…</div></div><div class="config-column"><div class="config-column-head"><span class="config-column-title">CF 合并配置</span></div><div class="config-list">读取中…</div></div><div class="config-column"><div class="config-column-head"><span class="config-column-title">G 配置</span></div><div class="config-list">读取中…</div></div></div>
+  <p id="action"></p>
+</section>
+
+<section class="card">
+  <div class="section-head">
+    <div style="display:flex;align-items:center;gap:12px"><h2>运行状态</h2><span id="xray-state" class="status-line">Xray：—</span></div>
+    <button id="refresh" class="secondary" type="button" title="刷新">↻</button>
+  </div>
+  <div id="rotation-status" class="rotation-status sleeping" role="status" aria-live="polite"><span class="rotation-dot"></span><span>自动轮换状态读取中…</span></div>
+  <div class="metrics">
+    <div class="metric"><div class="metric-label">Active IP（运行节点）</div><div id="active-ip" class="ip-list"><span class="metric-sub">—</span></div><div id="active-family" class="metric-sub">当前运行配置中的出口地址</div></div>
+    <div class="metric"><div class="metric-label">永久优选库 IP（合计）</div><div id="pool-total" class="metric-value">—</div><div id="pool-breakdown" class="metric-sub">有效 — · 历史 —</div><div class="metric-sub">lax（CF）：<strong id="permanent-lax">—</strong></div><div class="metric-sub">jpn（G）：<strong id="permanent-jpn">—</strong></div><div class="metric-sub">fra（备用）：<strong id="permanent-fra">—</strong></div></div>
+  </div>
+  <div class="pools">
+    <span>lax：<strong id="pool-lax">—</strong></span>
+    <span>jpn：<strong id="pool-jpn">—</strong></span>
+    <span>fra：<strong id="pool-fra">—</strong></span>
+    <span>运行时长：<strong id="ip-uptime">—</strong></span>
+  </div>
+</section>
+
+<section class="card">
+  <div class="section-head"><h2>域名</h2><div style="display:flex;align-items:center;gap:10px"><span class="status-line">CF / G 系列</span><button id="refresh-domains" class="secondary" type="button" title="刷新">↻</button></div></div>
+  <div id="domain-list" class="domain-list"><span class="fault-empty">读取中…</span></div>
+</section>
+
+<section class="card">
+  <div class="section-head"><h2>近期运行故障</h2><div style="display:flex;align-items:center;gap:10px"><span id="fault-count" class="status-line">最近 20 条 · 跨重启保留</span><button id="fault-toggle" class="secondary fault-toggle" type="button" aria-expanded="false">展开详情</button></div></div>
+  <div id="fault-list" class="fault-list"><span class="fault-empty">暂无记录</span></div>
+</section>
+
+<dialog id="token-dialog">
+  <form id="token-form">
+    <h2>管理认证</h2>
+    <label for="token-input">API Bearer Token</label>
+    <input id="token-input" type="password" autocomplete="off" placeholder="输入 XMAN_API_TOKEN" required>
+    <p id="token-error" class="status-line"></p>
+    <div class="dialog-actions">
+      <button id="token-cancel" class="secondary" type="button">取消</button>
+      <button id="token-save" type="submit">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const $=id=>document.getElementById(id);
+const dialog=$("token-dialog");
+let token=localStorage.getItem("xman-token")||"";
+function auth(){return {"Authorization":"Bearer "+token};}
+async function api(path,options={}){
+ const {timeoutMs=15000,...fetchOptions}=options;
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),timeoutMs);
+ try{
+  const response=await fetch(path,{...fetchOptions,signal:controller.signal,headers:{...auth(),...(fetchOptions.headers||{})}});
+  const body=await response.text();let data;
+  try{data=JSON.parse(body)}catch{data=body}
+  if(!response.ok)throw new Error(typeof data==="string"?data:(data.detail||response.statusText));
+  return data;
+ }catch(error){
+  if(error.name==="AbortError")throw new Error("请求超时（"+Math.round(timeoutMs/1000)+"秒）");
+  throw error;
+ }finally{clearTimeout(timer);}
+}
+function renderDomainList(configs){
+ const container=$("domain-list");container.replaceChildren();
+ const items=Array.isArray(configs.configs)?configs.configs:[];
+ const mergedKeys=new Set(["cfu","cf12"]);
+ const families=[{key:"lax",label:"CF 系列"},{key:"jpn",label:"G 系列"}];
+ let rendered=0;
+ families.forEach(family=>{
+  const group=items.filter(item=>item.family===family.key);
+  const ordinary=group.filter(item=>!mergedKeys.has(String(item.key).toLowerCase())&&Array.isArray(item.domains)&&item.domains.length);
+  if(ordinary.length){
+   const row=document.createElement("div");row.className="domain-family-row ordinary-row";
+   ordinary.forEach(item=>{
+    const card=document.createElement("div");card.className="domain-item";
+    const heading=document.createElement("span");heading.className="domain-key";
+    heading.textContent=item.key.toUpperCase()+(item.active?" · ":" ");
+    card.appendChild(heading);
+    const count=document.createElement("span");count.className="domain-name";
+    count.textContent=item.domains.length+" 个域名";card.appendChild(count);
+    row.appendChild(card);rendered++;
+   });
+   container.appendChild(row);
+  }
+  group.filter(item=>mergedKeys.has(String(item.key).toLowerCase())).forEach(item=>{
+   const domainGroups=Array.isArray(item.domain_groups)?item.domain_groups:[];
+   if(!domainGroups.some(g=>Array.isArray(g.domains)&&g.domains.length))return;
+   const row=document.createElement("div");row.className="domain-family-row cf-merged";
+   const card=document.createElement("div");card.className="domain-item";
+   const heading=document.createElement("div");heading.className="domain-key";
+   heading.textContent=item.key.toUpperCase()+(item.active?" · 当前运行":"");
+   card.appendChild(heading);
+   const groupsRow=document.createElement("div");groupsRow.className="domain-groups-inline";
+   domainGroups.forEach(domainGroup=>{
+    if(!Array.isArray(domainGroup.domains)||!domainGroup.domains.length)return;
+    const groupBox=document.createElement("div");groupBox.className="domain-group-inline";
+    const groupHead=document.createElement("span");groupHead.className="domain-key";
+    groupHead.textContent=domainGroup.key.toUpperCase();groupBox.appendChild(groupHead);
+    const current=document.createElement("span");current.className="domain-name current";
+    current.textContent=domainGroup.current_domain||"尚未初始化";groupBox.appendChild(current);
+    const count=document.createElement("span");count.className="domain-name";
+    count.textContent=domainGroup.domains.length+"域名";groupBox.appendChild(count);
+    if(item.active){
+     const button=document.createElement("button");button.type="button";button.className="secondary";
+     button.textContent="↻";button.title="刷新 "+domainGroup.key.toUpperCase()+" 域名";
+     button.onclick=()=>rotateDomainGroup(item.key,domainGroup.key,button);groupBox.appendChild(button);
+    }
+    groupsRow.appendChild(groupBox);
+   });
+   card.appendChild(groupsRow);row.appendChild(card);container.appendChild(row);rendered++;
+  });
+ });
+ if(!rendered)container.textContent="暂无已配置域名的配置";
+}
+async function rotateNode(configKey,nodeTag,button){
+ button.disabled=true;button.textContent="…";
+ try{
+  await api("/api/v1/configs/"+encodeURIComponent(configKey)+"/nodes/"+encodeURIComponent(nodeTag)+"/rotate",{method:"POST"});
+  await refresh();
+ }catch(error){$("action").textContent="节点 IP 刷新失败："+error.message;}
+ finally{button.disabled=false;button.textContent="↻";}
+}
+
+async function rotateDomainGroup(configKey,groupKey,button){
+ button.disabled=true;button.textContent="轮换中…";
+ try{
+  await api("/api/v1/configs/"+encodeURIComponent(configKey)+"/domains/"+encodeURIComponent(groupKey)+"/rotate",{method:"POST"});
+  await refresh();
+ }catch(error){$("action").textContent="域名刷新失败："+error.message;}
+ finally{button.disabled=false;button.textContent="↻";}
+}
+
+async function refreshDomains(){
+ const button=$("refresh-domains");
+ if(!token){setConnection("请设置 Token",false);return;}
+ button.disabled=true;button.textContent="读取中…";
+ try{renderDomainList(await api("/api/v1/configs"));}
+ catch(error){$("domain-list").textContent="Domain 读取失败："+error.message;}
+ finally{button.disabled=false;button.textContent="↻";}
+}
+function duration(seconds){
+ if(!Number.isFinite(seconds)||seconds<0)return "—";
+ const days=Math.floor(seconds/86400),hours=Math.floor(seconds%86400/3600),minutes=Math.floor(seconds%3600/60);
+ return days?days+"天 "+hours+"小时":hours?hours+"小时 "+minutes+"分":minutes+"分钟";
+}
+function renderRotationStatus(){
+ const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+ const hour=Number(parts.find(part=>part.type==="hour")?.value||0);
+ const minute=Number(parts.find(part=>part.type==="minute")?.value||0);
+ const active=hour>8||(hour===8&&minute>=15);
+ const banner=$("rotation-status");
+ banner.classList.toggle("sleeping",!active);
+ banner.replaceChildren();
+ const dot=document.createElement("span");dot.className="rotation-dot";
+ const label=document.createElement("span");
+ label.textContent=active?"自动轮换：活动中（08:15–23:59，台湾时间）":"自动轮换：休眠中 · 每日 08:15 恢复（台湾时间）";
+ banner.append(dot,label);
+}
+function setConnection(message,ok){
+ $("connection").textContent=message;
+ $("connection").className="status-line "+(ok?"ok":"bad");
+}
+function renderPoolSwitchGroup(container,configs,group){
+ const selections=configs.pool_selections||{cf:"lax",g:"jpn"};
+ const options=group==="cf"?[["lax","LAX"],["fra","FRA"]]:[["jpn","JPN"],["fra","FRA"]];
+ const wrap=document.createElement("div");wrap.className="pool-switch-group";
+ const label=document.createElement("span");label.className="status-line";label.textContent="池：";wrap.appendChild(label);
+ options.forEach(([family,name])=>{
+  const button=document.createElement("button");button.type="button";
+  button.className=selections[group]===family?"selected":"secondary";
+  button.textContent=name;button.disabled=selections[group]===family;
+  button.title="切换"+(group==="cf"?"CF":"G")+"池到"+name+"，立即分配并应用新 IP";
+  button.onclick=()=>switchPool(group,family);wrap.appendChild(button);
+ });
+ container.appendChild(wrap);
+}
+async function switchPool(group,family){
+ const buttons=[...$("pool-switches").querySelectorAll("button")];buttons.forEach(item=>item.disabled=true);
+ try{
+  const configs=await api("/api/v1/configs");
+  const current=configs.configs.find(item=>item.active&&item.key.startsWith(group));
+  const target=current||configs.configs.find(item=>item.key.startsWith(group));
+  if(!target)throw new Error("没有可用的"+group.toUpperCase()+"配置");
+  $("action").textContent="正在切换"+group.toUpperCase()+"池到"+family.toUpperCase()+"，正在分配新 IP 并验证 Xray…";
+  await api("/api/v1/configs/"+encodeURIComponent(target.key)+"/pool/"+family,{method:"POST",timeoutMs:120000});
+  await refresh();$("action").textContent=group.toUpperCase()+" 已切换到 "+family.toUpperCase()+"，新 IP 已应用。";
+ }catch(error){
+  await refresh();$("action").textContent="切换失败："+error.message+"。已保留原运行配置，请查看近期故障。";
+ }finally{buttons.forEach(item=>item.disabled=false);}
+}
+function renderConfigOptions(configs){
+ const layout=$("config-layout");layout.replaceChildren();
+ const items=Array.isArray(configs.configs)?configs.configs:[];
+ const mergedKeys=["cf12","cfu"];
+ const groups=[
+  {title:"CF 标准配置",keys:["cf1","cf2","cf5x","cf6x","cf7x"],match:item=>item.family==="lax"&&!mergedKeys.includes(String(item.key).toLowerCase())&&!/^g/i.test(item.key),pool:"cf"},
+  {title:"CF 合并配置",keys:mergedKeys,match:item=>mergedKeys.includes(String(item.key).toLowerCase()),pool:null},
+  {title:"G 配置",keys:["g1","g2","g3"],match:item=>item.family==="jpn"||/^g/i.test(item.key),pool:"g"}
+ ];
+ groups.forEach(group=>{
+  const column=document.createElement("div");column.className="config-column";
+  const head=document.createElement("div");head.className="config-column-head";
+  const title=document.createElement("span");title.className="config-column-title";title.textContent=group.title;head.appendChild(title);
+  if(group.pool)renderPoolSwitchGroup(head,configs,group.pool);
+  column.appendChild(head);
+  const list=document.createElement("div");list.className="config-list";
+  const matched=items.filter(group.match).sort((a,b)=>{
+   const ai=group.keys.indexOf(String(a.key).toLowerCase()),bi=group.keys.indexOf(String(b.key).toLowerCase());
+   return (ai<0?999:ai)-(bi<0?999:bi);
+  });
+  matched.forEach(item=>{
+   const button=document.createElement("button");button.type="button";button.textContent=item.key;
+   button.className=item.selected?"selected":"secondary";button.disabled=!item.available;
+   button.onclick=()=>activateConfig(item.key,button);list.appendChild(button);
+  });
+  if(!matched.length){const empty=document.createElement("span");empty.className="status-line";empty.textContent="—";list.appendChild(empty);}
+  column.appendChild(list);layout.appendChild(column);
+ });
+}
+async function refreshConfigList(){
+ const button=$("refresh-configs");
+ if(!token){setConnection("请设置 Token",false);return;}
+ button.disabled=true;button.textContent="…";
+ try{
+  const configs=await api("/api/v1/configs");
+  $("selected-config").textContent=configs.selected||"—";
+  renderConfigOptions(configs);
+  renderDomainList(configs);
+  $("action").textContent="配置列表已刷新。";
+ }catch(error){
+  $("action").textContent="配置列表刷新失败："+error.message;
+ }finally{
+  button.disabled=false;button.textContent="↻";
+ }
+}
+async function refresh(){
+ if(!token){setConnection("请设置 Token",false);return;}
+ try{
+  const [data,configs]=await Promise.all([api("/api/v1/status"),api("/api/v1/configs")]);
+  const active=data.active||{},pools=data.pools||{},access=data.access||{};
+  renderRotationStatus();
+  // Display actual addresses read from Xray's loaded runtime config.
+  const runtimeNodes=data.runtime_node_ips&&typeof data.runtime_node_ips==="object"
+   ?Object.entries(data.runtime_node_ips):[];
+  const ipContainer=$("active-ip");ipContainer.replaceChildren();
+  if(runtimeNodes.length)runtimeNodes.forEach(([tag,ip])=>{
+   const chip=document.createElement("span");chip.className="ip-chip";
+   const compactIp=String(ip).includes(":")?String(ip).split(":").slice(-3).join(":"):String(ip);
+   chip.append(document.createTextNode(compactIp));
+   if(active.config_key){const button=document.createElement("button");button.type="button";button.textContent="↻";button.title="仅轮换此节点 IP";button.onclick=()=>rotateNode(active.config_key,tag,button);chip.appendChild(button);}
+   ipContainer.appendChild(chip);
+  });
+  else ipContainer.textContent="暂无运行节点";
+  $("active-family").textContent="当前池："+String(active.active_family||"—").toUpperCase()+" · 配置："+(active.config_key||"未选择配置");
+  const updated=Number(active.ip_updated_at||active.updated_at);
+  $("ip-uptime").textContent=updated>0?duration(Math.max(0,Date.now()/1000-updated)):"—";
+  const total60=Number(pools.lax?.total||0),total6=Number(pools.jpn?.total||0),totalFra=Number(pools.fra?.total||0);
+  $("pool-lax").textContent=Number(pools.lax?.available||0)+" 可用 / "+total60+" 总计";
+  $("pool-jpn").textContent=Number(pools.jpn?.available||0)+" 可用 / "+total6+" 总计";
+  $("pool-fra").textContent=Number(pools.fra?.available||0)+" 可用 / "+totalFra+" 总计";
+  const permanent=data.permanent_ips||{};
+  const permanent60=permanent.lax||{},permanent6=permanent.jpn||{},permanentFra=permanent.fra||{};
+  if(permanent60.available===true&&permanent6.available===true&&permanentFra.available===true){
+   const permanentTotal=Number(permanent60.total||0)+Number(permanent6.total||0)+Number(permanentFra.total||0);
+   const permanentActive=Number(permanent60.active||0)+Number(permanent6.active||0)+Number(permanentFra.active||0);
+   const permanentHistorical=Number(permanent60.historical||0)+Number(permanent6.historical||0)+Number(permanentFra.historical||0);
+   $("pool-total").textContent=permanentTotal;
+   $("pool-breakdown").textContent="有效 "+permanentActive+" · 历史 "+permanentHistorical;
+   $("permanent-lax").textContent=Number(permanent60.total||0)+" 总计 · "+Number(permanent60.active||0)+" 有效 · "+Number(permanent60.historical||0)+" 历史";
+   $("permanent-jpn").textContent=Number(permanent6.total||0)+" 总计 · "+Number(permanent6.active||0)+" 有效 · "+Number(permanent6.historical||0)+" 历史";
+   $("permanent-fra").textContent=Number(permanentFra.total||0)+" 总计 · "+Number(permanentFra.active||0)+" 有效 · "+Number(permanentFra.historical||0)+" 历史";
+  }else{
+   $("pool-total").textContent="—";
+   $("pool-breakdown").textContent="永久库数据库暂不可用";
+   $("permanent-lax").textContent=permanent60.available===true?"可用":"数据库暂不可用";
+   $("permanent-jpn").textContent=permanent6.available===true?"可用":"数据库暂不可用";
+   $("permanent-fra").textContent=permanentFra.available===true?"可用":"数据库暂不可用";
+  }
+  $("access-hint").textContent="HTTP "+(access.http_port??"—")+" · SOCKS5 "+(access.socks5_port??"—")+" · API "+(access.api_port??"—");
+  $("xray-state").textContent=data.xray?.running?"运行中":"未运行";
+  $("xray-state").className=data.xray?.running?"ok":"bad";
+  $("selected-config").textContent=configs.selected||"—";
+  renderDomainList(configs);
+  const faultContainer=$("fault-list");faultContainer.replaceChildren();
+  const faults=Array.isArray(data.faults)?data.faults:[];
+  const faultExpanded=faultContainer.dataset.expanded==="true";
+  const toggle=$("fault-toggle");
+  $("fault-count").textContent=faults.length+" 条记录 · 跨重启保留";
+  toggle.hidden=!faults.length;
+  toggle.textContent=faultExpanded?"收起详情":"展开详情";
+  toggle.setAttribute("aria-expanded",String(faultExpanded));
+  if(!faults.length){
+   const empty=document.createElement("span");empty.className="fault-empty";empty.textContent="暂无记录";
+   faultContainer.appendChild(empty);
+  }else if(!faultExpanded){
+   const fault=faults[0];
+   const item=document.createElement("div");item.className="fault-item compact";
+   const summary=document.createElement("div");summary.className="fault-summary";
+   const when=fault.timestamp?new Date(fault.timestamp).toLocaleString():"时间未知";
+   summary.textContent=when+" · "+(fault.level||"WARNING")+" · "+(fault.source||"manager")+" · "+(fault.message||"");
+   summary.title=summary.textContent;
+   item.appendChild(summary);faultContainer.appendChild(item);
+  }else{
+   faults.forEach(fault=>{
+    const item=document.createElement("div");item.className="fault-item";
+    const meta=document.createElement("div");meta.className="fault-meta";
+    const when=fault.timestamp?new Date(fault.timestamp).toLocaleString():"时间未知";
+    meta.textContent=when+" · "+(fault.level||"WARNING")+" · "+(fault.source||"manager");
+    const message=document.createElement("div");message.className="fault-message";message.textContent=fault.message||"";
+    item.append(meta,message);faultContainer.appendChild(item);
+   });
+  }
+  renderConfigOptions(configs);
+  setConnection("已连接",true);
+ }catch(error){setConnection("连接失败："+error.message,false);}
+}
+async function activateConfig(key,button){
+ const buttons=[...$("config-layout").querySelectorAll("button")];
+ buttons.forEach(item=>item.disabled=true);
+ $("action").textContent="正在切换配置 "+key+"…正在检查节点并验证代理，最长约90秒。";
+ try{
+  await api("/api/v1/configs/"+encodeURIComponent(key)+"/activate",{method:"POST",timeoutMs:120000});
+  $("action").textContent="配置切换成功，正在刷新运行状态…";
+  await refresh();
+  $("action").textContent="配置 "+key+" 已切换。";
+ }catch(error){
+  $("action").textContent="切换失败："+error.message+"；正在核对 Xray 实际运行状态…";
+  await refresh();
+  $("action").textContent="切换失败："+error.message+"。页面已重新读取当前运行状态，请查看「近期运行故障」。";
+ }finally{
+  buttons.forEach(item=>item.disabled=false);
+ }
+}
+$("token-open").onclick=()=>{$("token-input").value=token;$("token-error").textContent="";dialog.showModal();};
+$("token-cancel").onclick=()=>dialog.close();
+$("token-form").onsubmit=async event=>{
+ event.preventDefault();
+ const next=$("token-input").value.trim();
+ if(!next)return;
+ const previous=token;token=next;$("token-save").disabled=true;
+ try{
+  await api("/api/v1/status");
+  localStorage.setItem("xman-token",token);
+  dialog.close();await refresh();
+ }catch(error){
+  token=previous;$("token-error").textContent="验证失败："+error.message;
+ }finally{$("token-save").disabled=false;}
+};
+$("fault-toggle").onclick=()=>{
+ const container=$("fault-list");
+ container.dataset.expanded=container.dataset.expanded==="true"?"false":"true";
+ refresh();
+};
+$("refresh").onclick=refresh;
+$("refresh-configs").onclick=refreshConfigList;
+$("refresh-domains").onclick=refreshDomains;
+renderRotationStatus();
+setInterval(renderRotationStatus,30000);
+if(token)refresh();else setConnection("请设置 Token",false);
+</script>
+</body>
+</html>
