@@ -11,6 +11,8 @@ import secrets
 import socket
 import threading
 import time
+from datetime import datetime, time as datetime_time, timedelta
+from zoneinfo import ZoneInfo
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,7 @@ logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 fault_history = FaultHistory()
 logging.getLogger().addHandler(fault_history)
 log = logging.getLogger("xray-manager")
+ROTATION_TIMEZONE = ZoneInfo("Asia/Taipei")
 
 def discover_config_files(config_dir: Path) -> dict[str, tuple[str, Path]]:
     """Discover config_<name>.json files; cf* uses lax and g* uses jpn."""
@@ -78,6 +81,26 @@ class Manager:
         log.info("Discovered %d Xray config(s): %s", len(self.configs), ", ".join(self.configs) or "(none)")
         self._rotation_lock = threading.Lock()
         self.health_fail = 0
+
+    @staticmethod
+    def rotation_window_open(now: datetime | None = None) -> bool:
+        """Automatic IP/domain rotations are allowed from 08:15 through 23:59 Taipei time."""
+        current = now or datetime.now(ROTATION_TIMEZONE)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=ROTATION_TIMEZONE)
+        local_time = current.astimezone(ROTATION_TIMEZONE).time().replace(tzinfo=None)
+        return local_time >= datetime_time(8, 15)
+
+    @staticmethod
+    def seconds_until_rotation_window(now: datetime | None = None) -> float:
+        """Seconds until the next 08:15 Asia/Taipei automatic-rotation window."""
+        current = now or datetime.now(ROTATION_TIMEZONE)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=ROTATION_TIMEZONE)
+        local = current.astimezone(ROTATION_TIMEZONE)
+        target_date = local.date() if local.time().replace(tzinfo=None) < datetime_time(8, 15) else local.date() + timedelta(days=1)
+        target = datetime.combine(target_date, datetime_time(8, 15), tzinfo=ROTATION_TIMEZONE)
+        return max(0.0, (target - local).total_seconds())
 
     @staticmethod
     def _settings_file_path() -> Path:
@@ -440,6 +463,9 @@ class Manager:
             selected = next(iter(self.configs), None)
         if selected is None:
             log.error("No usable config_*.json files found; cannot recover Xray")
+            return False
+        if not self.rotation_window_open():
+            log.warning("Automatic Xray recovery rotation suppressed outside 08:15–23:59 Asia/Taipei")
             return False
         self.rotate(self.effective_family(selected), selected)
         return True
@@ -946,6 +972,15 @@ scheduler_wakeup = asyncio.Event()
 
 async def rotation_scheduler() -> None:
     while True:
+        if not manager.rotation_window_open():
+            delay = manager.seconds_until_rotation_window()
+            log.info("Automatic IP/domain rotation is paused; next window opens at 08:15 Asia/Taipei")
+            try:
+                await asyncio.wait_for(scheduler_wakeup.wait(), timeout=delay)
+            except asyncio.TimeoutError:
+                pass
+            scheduler_wakeup.clear()
+            continue
         if await asyncio.to_thread(manager.bootstrap):
             break
         await asyncio.sleep(random.uniform(120, 240))
@@ -982,7 +1017,8 @@ async def rotation_scheduler() -> None:
             settings_signature = current_settings_signature
             next_domain_rotations = reset_domain_schedule(scheduled_config, now)
 
-        if scheduled_config in manager.configs:
+        rotation_window_open = manager.rotation_window_open()
+        if rotation_window_open and scheduled_config in manager.configs:
             for group_key, due_at in list(next_domain_rotations.items()):
                 if now < due_at:
                     continue
@@ -1006,7 +1042,7 @@ async def rotation_scheduler() -> None:
                 log.exception("Proxy health recovery failed")
             next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
 
-        if now >= next_rotation:
+        if rotation_window_open and now >= next_rotation:
             selected = manager.state.get_selected_config()
             if selected not in manager.configs:
                 selected = next(iter(manager.configs), None)
@@ -1030,7 +1066,11 @@ async def rotation_scheduler() -> None:
                     log.exception("Scheduled rotation failed; retrying after a short backoff")
                     next_rotation = time.monotonic() + random.uniform(120, 300)
 
-        deadlines = [next_rotation, next_health, *next_domain_rotations.values()]
+        deadlines = [next_health]
+        if rotation_window_open:
+            deadlines.extend([next_rotation, *next_domain_rotations.values()])
+        else:
+            deadlines.append(time.monotonic() + manager.seconds_until_rotation_window())
         timeout = max(0.0, min(deadlines) - time.monotonic())
         try:
             await asyncio.wait_for(scheduler_wakeup.wait(), timeout=timeout)
