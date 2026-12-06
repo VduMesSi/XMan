@@ -47,6 +47,9 @@ class FakeState:
     def get(self):
         return dict(self.active)
 
+    def get_pool_selections(self):
+        return {"cf": "lax", "g": "jpn"}
+
     def set_active(self, *args, **kwargs):
         self.saved = (args, kwargs)
 
@@ -125,13 +128,19 @@ class FirstNodeActivationTests(unittest.TestCase):
             with patch("app.main.socket.create_connection", return_value=MagicMock()):
                 result = manager.rotate("ipv6", "g1")
             self.assertTrue(result["ok"])
-            self.assertEqual(len(manager.xray.calls), 2)
-            first_ip = [item for item in manager.xray.calls[0][0]["outbounds"]
-                        if item.get("protocol") == "vless"][0]["settings"]["address"]
-            second_ip = [item for item in manager.xray.calls[1][0]["outbounds"]
-                         if item.get("protocol") == "vless"][0]["settings"]["address"]
-            self.assertNotEqual(first_ip, second_ip)
-            self.assertEqual(manager.pools.results, [(first_ip, False), (second_ip, True)])
+            # Candidate 1 failed, so candidates 2 and 3 must both be tested.
+            # Both later candidates succeed; only candidate 1 is cooled.
+            self.assertEqual(len(manager.xray.calls), 3)
+            probed_ips = [
+                [item for item in call[0]["outbounds"] if item.get("protocol") == "vless"][0]["settings"]["address"]
+                for call in manager.xray.calls
+            ]
+            self.assertEqual(len(set(probed_ips)), 3)
+            self.assertEqual(manager.pools.results, [
+                (probed_ips[0], False), (probed_ips[1], True), (probed_ips[2], True)
+            ])
+            self.assertEqual(result["verified_candidates"], 3)
+            self.assertEqual(result["ip"], probed_ips[2])
 
     def test_one_successful_first_node_probe_activates_complete_multi_node_config(self):
         with tempfile.TemporaryDirectory() as directory:
