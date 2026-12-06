@@ -587,6 +587,7 @@ class Manager:
             balancer_tag, balancer_selector = self._balancer_options(config_key)
             last_error = "no eligible candidate"
             failed_first_candidates: list[tuple[str, str]] = []
+            successful_first_candidates: list[tuple[str, dict[str, str], str, dict[str, Any], str, dict[str, Any]]] = []
             for attempt_number in range(1, 4):
                 try:
                     selected = choose_distinct_ips(candidates, len(node_tags), attempted_first_ips)
@@ -642,25 +643,40 @@ class Manager:
                                 config_key, first_tag, first_ip, attempt_number, exc)
                     continue
 
-                # Defer penalties until the activation outcome is known. If one of the
-                # first three distinct candidates succeeds, only the individually failed
-                # candidates are cooled. A shared three-candidate failure is treated as a
-                # possible config/Xray fault and must not poison the IP pool.
+                successful_first_candidates.append((first_ip, ip_by_tag, transport, xhttp, domain or "", domain_states))
+                # Preserve the fast path: if candidate 1 succeeds, no further probes
+                # are needed. If candidate 1 fails, test candidates 2 and 3 as well,
+                # even when candidate 2 succeeds, so failures are judged as a group.
+                if attempt_number == 1:
+                    break
+
+            if successful_first_candidates:
+                # At least one candidate passed. Only failed candidates are cooled;
+                # successful candidates are marked good. The last successful probe is
+                # also the runtime currently active (a later failed probe restores it).
                 for failed_ip, failure_reason in failed_first_candidates:
                     self.pools.mark_result(family, failed_ip, False)
                     log.warning("Cooling individually failed first-node candidate: config=%s node=%s ip=%s reason=%s",
-                                config_key, first_tag, failed_ip, failure_reason)
-                self.pools.mark_result(family, first_ip, True)
-                self.state.set_active(family, first_ip, str(self.xray.config_path), config_key, domain=domain,
-                                      domain_states=domain_states if domain_groups else None,
+                                config_key, node_tags[0], failed_ip, failure_reason)
+                first_ip, ip_by_tag, transport, xhttp, successful_domain, successful_domain_states = successful_first_candidates[-1]
+                for successful_ip, _, _, _, _, _ in successful_first_candidates:
+                    self.pools.mark_result(family, successful_ip, True)
+                self.state.set_active(family, first_ip, str(self.xray.config_path), config_key,
+                                      domain=successful_domain or None,
+                                      domain_states=successful_domain_states if domain_groups else None,
                                       node_ips=ip_by_tag)
-                log.info("Config activation succeeded after first-node probe: key=%s file=%s node=%s transport=%s xhttp_path=%s domain=%s node_ips=%s",
-                         config_key, base_path.name, first_tag, transport,
-                         xhttp.get("path") if isinstance(xhttp, dict) else None, domain, ip_by_tag)
+                log.info("Config activation succeeded after first-node probes: key=%s file=%s node=%s "
+                         "successful_ips=%s failed_ips=%s transport=%s xhttp_path=%s domain=%s node_ips=%s",
+                         config_key, base_path.name, node_tags[0],
+                         [item[0] for item in successful_first_candidates],
+                         [item[0] for item in failed_first_candidates], transport,
+                         xhttp.get("path") if isinstance(xhttp, dict) else None,
+                         successful_domain or None, ip_by_tag)
                 return {"ok": True, "family": family, "config": config_key, "ip": first_ip,
-                        "ips": ip_by_tag, "domain": domain, "domains": domain_states,
-                        "verified_node": first_tag, "verified_ip": first_ip,
-                        "verified_candidates": attempt_number, "xray": self.xray.status()}
+                        "ips": ip_by_tag, "domain": successful_domain or None,
+                        "domains": successful_domain_states, "verified_node": node_tags[0],
+                        "verified_ip": first_ip, "verified_candidates": len(tested_first_ips),
+                        "xray": self.xray.status()}
 
             if len(tested_first_ips) < 3:
                 # Fewer than three distinct candidates were tested, so the failures
