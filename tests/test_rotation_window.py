@@ -33,6 +33,26 @@ class AutomaticRotationWindowTests(unittest.TestCase):
         expected = (14 * 60 + 15) * 60
         self.assertEqual(Manager.seconds_until_rotation_window(now), expected)
 
+    def test_health_recovery_does_not_rotate_outside_window(self):
+        from pathlib import Path
+        from unittest.mock import MagicMock, patch
+
+        manager = Manager.__new__(Manager)
+        manager.xray = MagicMock()
+        manager.xray.status.return_value = {"running": True}
+        manager.xray.verify.return_value = False
+        manager.wan_alive = lambda: True
+        manager.health_fail = 1
+        manager.state = type("State", (), {"get_selected_config": lambda self: "g1"})()
+        manager.configs = {"g1": ("jpn", Path("config_G1.json"))}
+        manager.effective_family = lambda _config: "jpn"
+        manager.rotate = MagicMock()
+
+        with patch.object(Manager, "rotation_window_open", return_value=False):
+            self.assertFalse(manager.health_check())
+
+        manager.rotate.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
