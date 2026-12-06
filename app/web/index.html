@@ -13,9 +13,20 @@ h1{font-size:25px;margin:0}.header-actions{display:flex;align-items:center;gap:1
 button{border:0;border-radius:8px;padding:10px 15px;background:#2563eb;color:#fff;font-weight:600;cursor:pointer}
 button.secondary{background:#334155}button:disabled{opacity:.5;cursor:wait}
 .card{background:#172235;border:1px solid #29384e;border-radius:14px;padding:18px;margin:14px 0}
-.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
-h2{font-size:16px;margin:0}.config-list{display:flex;flex-wrap:wrap;gap:9px}
-.config-list button{margin:0}.config-list button.selected{background:#0f766e}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:12px}
+.status-summary{display:flex;align-items:center;gap:32px;flex-wrap:wrap}
+.status-item{display:flex;align-items:center;gap:12px;white-space:nowrap}
+.status-item-label{font-size:13px;color:#94a3b8;font-weight:600}
+.status-item-value{font-size:13px;font-weight:650}
+h2{font-size:16px;margin:0}.config-layout{display:grid;grid-template-columns:1.15fr .9fr 1fr;gap:12px;align-items:start}
+.config-column{min-width:0;background:#101b2d;border:1px solid #29384e;border-radius:10px;padding:11px}
+.config-column-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.config-column-title{font-size:13px;font-weight:700;color:#cbd5e1}
+.config-list{display:flex;flex-wrap:wrap;gap:7px}
+.config-list button{margin:0;padding:8px 11px;font-size:12px}.config-list button.selected{background:#0f766e}
+.config-column .pool-switch-group{gap:5px}.config-column .pool-switch-group .status-line{font-size:11px}.config-column .pool-switch-group button{padding:5px 8px;font-size:11px}
+@media(max-width:720px){.config-layout{grid-template-columns:1fr 1fr}.config-column:nth-child(3){grid-column:1 / -1}}
+@media(max-width:460px){.config-layout{grid-template-columns:1fr}.config-column:nth-child(3){grid-column:1}}
 .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .ip-list{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,minmax(0,auto));grid-auto-columns:minmax(0,1fr);gap:6px;align-items:start;min-width:0}
 .ip-chip{font-size:13px;font-weight:600;background:#1e3a5f;color:#bfdbfe;padding:5px 8px;border-radius:6px;overflow-wrap:anywhere;display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;width:100%}.ip-chip button{margin-left:2px;padding:2px 6px;border-radius:5px;background:#334155;font-size:11px;line-height:1.4}
@@ -66,17 +77,15 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
 
 <section class="card">
   <div class="section-head"><h2>Config</h2><div style="display:flex;align-items:center;gap:10px"><span id="selected-config" class="status-line">—</span><button id="refresh-configs" class="secondary" type="button" title="刷新配置列表" aria-label="刷新配置列表">↻</button></div></div>
-  <div id="pool-switches" class="pools" style="margin:0 0 12px"></div>
-  <div id="config-options" class="config-list">读取中…</div>
+  <div id="config-layout" class="config-layout"><div class="config-column"><div class="config-column-head"><span class="config-column-title">CF 标准配置</span></div><div class="config-list">读取中…</div></div><div class="config-column"><div class="config-column-head"><span class="config-column-title">CF 合并配置</span></div><div class="config-list">读取中…</div></div><div class="config-column"><div class="config-column-head"><span class="config-column-title">G 配置</span></div><div class="config-list">读取中…</div></div></div>
   <p id="action"></p>
 </section>
 
 <section class="card">
   <div class="section-head">
-    <h2>运行状态</h2>
+    <div class="status-summary"><h2>运行状态</h2><div class="status-item"><span class="status-item-label">Xray状态</span><span id="xray-state" class="status-item-value">—</span></div><div class="status-item"><span class="status-item-label">轮换</span><span id="rotation-state" class="status-item-value">—</span></div></div>
     <button id="refresh" class="secondary" type="button" title="刷新">↻</button>
   </div>
-  <div id="rotation-status" class="rotation-status sleeping" role="status" aria-live="polite"><span class="rotation-dot"></span><span>自动轮换状态读取中…</span></div>
   <div class="metrics">
     <div class="metric"><div class="metric-label">Active IP（运行节点）</div><div id="active-ip" class="ip-list"><span class="metric-sub">—</span></div><div id="active-family" class="metric-sub">当前运行配置中的出口地址</div></div>
     <div class="metric"><div class="metric-label">永久优选库 IP（合计）</div><div id="pool-total" class="metric-value">—</div><div id="pool-breakdown" class="metric-sub">有效 — · 历史 —</div><div class="metric-sub">lax（CF）：<strong id="permanent-lax">—</strong></div><div class="metric-sub">jpn（G）：<strong id="permanent-jpn">—</strong></div><div class="metric-sub">fra（备用）：<strong id="permanent-fra">—</strong></div></div>
@@ -85,13 +94,12 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
     <span>lax：<strong id="pool-lax">—</strong></span>
     <span>jpn：<strong id="pool-jpn">—</strong></span>
     <span>fra：<strong id="pool-fra">—</strong></span>
-    <span>Xray：<strong id="xray-state">—</strong></span>
     <span>运行时长：<strong id="ip-uptime">—</strong></span>
   </div>
 </section>
 
 <section class="card">
-  <div class="section-head"><h2>Domain 配置</h2><div style="display:flex;align-items:center;gap:10px"><span class="status-line">CF / G 系列</span><button id="refresh-domains" class="secondary" type="button" title="刷新">↻</button></div></div>
+  <div class="section-head"><h2>域名</h2><div style="display:flex;align-items:center;gap:10px"><span class="status-line">CF / G 系列</span><button id="refresh-domains" class="secondary" type="button" title="刷新">↻</button></div></div>
   <div id="domain-list" class="domain-list"><span class="fault-empty">读取中…</span></div>
 </section>
 
@@ -221,33 +229,27 @@ function renderRotationStatus(){
  const hour=Number(parts.find(part=>part.type==="hour")?.value||0);
  const minute=Number(parts.find(part=>part.type==="minute")?.value||0);
  const active=hour>8||(hour===8&&minute>=15);
- const banner=$("rotation-status");
- banner.classList.toggle("sleeping",!active);
- banner.replaceChildren();
- const dot=document.createElement("span");dot.className="rotation-dot";
- const label=document.createElement("span");
- label.textContent=active?"自动轮换：活动中（08:15–23:59，台湾时间）":"自动轮换：休眠中 · 每日 08:15 恢复（台湾时间）";
- banner.append(dot,label);
+ const state=$("rotation-state");
+ state.textContent=active?"活动中":"休眠中";
+ state.className="status-item-value "+(active?"ok":"");
 }
 function setConnection(message,ok){
  $("connection").textContent=message;
  $("connection").className="status-line "+(ok?"ok":"bad");
 }
-function renderPoolSwitches(configs){
- const container=$("pool-switches");container.replaceChildren();
+function renderPoolSwitchGroup(container,configs,group){
  const selections=configs.pool_selections||{cf:"lax",g:"jpn"};
- [{key:"cf",label:"CF 池",options:[["lax","LAX"],["fra","FRA"]]},{key:"g",label:"G 池",options:[["jpn","JPN"],["fra","FRA"]]}].forEach(group=>{
-  const wrap=document.createElement("div");wrap.className="pool-switch-group";
-  const label=document.createElement("span");label.className="status-line";label.textContent=group.label+"：";wrap.appendChild(label);
-  group.options.forEach(([family,name])=>{
-   const button=document.createElement("button");button.type="button";
-   button.className=selections[group.key]===family?"selected":"secondary";
-   button.textContent=name;button.disabled=selections[group.key]===family;
-   button.title="切换"+group.label+"到"+name+"，立即分配并应用新 IP";
-   button.onclick=()=>switchPool(group.key,family);wrap.appendChild(button);
-  });
-  container.appendChild(wrap);
+ const options=group==="cf"?[["lax","LAX"],["fra","FRA"]]:[["jpn","JPN"],["fra","FRA"]];
+ const wrap=document.createElement("div");wrap.className="pool-switch-group";
+ const label=document.createElement("span");label.className="status-line";label.textContent="池：";wrap.appendChild(label);
+ options.forEach(([family,name])=>{
+  const button=document.createElement("button");button.type="button";
+  button.className=selections[group]===family?"selected":"secondary";
+  button.textContent=name;button.disabled=selections[group]===family;
+  button.title="切换"+(group==="cf"?"CF":"G")+"池到"+name+"，立即分配并应用新 IP";
+  button.onclick=()=>switchPool(group,family);wrap.appendChild(button);
  });
+ container.appendChild(wrap);
 }
 async function switchPool(group,family){
  const buttons=[...$("pool-switches").querySelectorAll("button")];buttons.forEach(item=>item.disabled=true);
@@ -264,15 +266,32 @@ async function switchPool(group,family){
  }finally{buttons.forEach(item=>item.disabled=false);}
 }
 function renderConfigOptions(configs){
- const container=$("config-options");container.replaceChildren();
- if(!configs.configs?.length){container.textContent="—";}
- else configs.configs.forEach(item=>{
-  const button=document.createElement("button");
-  button.type="button";button.textContent=item.key;
-  button.className=item.selected?"selected":"secondary";
-  button.disabled=!item.available;
-  button.onclick=()=>activateConfig(item.key,button);
-  container.appendChild(button);
+ const layout=$("config-layout");layout.replaceChildren();
+ const items=Array.isArray(configs.configs)?configs.configs:[];
+ const mergedKeys=["cf12","cfu"];
+ const groups=[
+  {title:"CF 标准配置",keys:["cf1","cf2","cf5x","cf6x","cf7x"],match:item=>item.family==="lax"&&!mergedKeys.includes(String(item.key).toLowerCase())&&!/^g/i.test(item.key),pool:"cf"},
+  {title:"CF 合并配置",keys:mergedKeys,match:item=>mergedKeys.includes(String(item.key).toLowerCase()),pool:null},
+  {title:"G 配置",keys:["g1","g2","g3"],match:item=>item.family==="jpn"||/^g/i.test(item.key),pool:"g"}
+ ];
+ groups.forEach(group=>{
+  const column=document.createElement("div");column.className="config-column";
+  const head=document.createElement("div");head.className="config-column-head";
+  const title=document.createElement("span");title.className="config-column-title";title.textContent=group.title;head.appendChild(title);
+  if(group.pool)renderPoolSwitchGroup(head,configs,group.pool);
+  column.appendChild(head);
+  const list=document.createElement("div");list.className="config-list";
+  const matched=items.filter(group.match).sort((a,b)=>{
+   const ai=group.keys.indexOf(String(a.key).toLowerCase()),bi=group.keys.indexOf(String(b.key).toLowerCase());
+   return (ai<0?999:ai)-(bi<0?999:bi);
+  });
+  matched.forEach(item=>{
+   const button=document.createElement("button");button.type="button";button.textContent=item.key;
+   button.className=item.selected?"selected":"secondary";button.disabled=!item.available;
+   button.onclick=()=>activateConfig(item.key,button);list.appendChild(button);
+  });
+  if(!matched.length){const empty=document.createElement("span");empty.className="status-line";empty.textContent="—";list.appendChild(empty);}
+  column.appendChild(list);layout.appendChild(column);
  });
 }
 async function refreshConfigList(){
@@ -282,7 +301,6 @@ async function refreshConfigList(){
  try{
   const configs=await api("/api/v1/configs");
   $("selected-config").textContent=configs.selected||"—";
-  renderPoolSwitches(configs);
   renderConfigOptions(configs);
   renderDomainList(configs);
   $("action").textContent="配置列表已刷新。";
@@ -339,7 +357,6 @@ async function refresh(){
   $("xray-state").textContent=data.xray?.running?"运行中":"未运行";
   $("xray-state").className=data.xray?.running?"ok":"bad";
   $("selected-config").textContent=configs.selected||"—";
-  renderPoolSwitches(configs);
   renderDomainList(configs);
   const faultContainer=$("fault-list");faultContainer.replaceChildren();
   const faults=Array.isArray(data.faults)?data.faults:[];
@@ -375,7 +392,7 @@ async function refresh(){
  }catch(error){setConnection("连接失败："+error.message,false);}
 }
 async function activateConfig(key,button){
- const buttons=[...$("config-options").querySelectorAll("button")];
+ const buttons=[...$("config-layout").querySelectorAll("button")];
  buttons.forEach(item=>item.disabled=true);
  $("action").textContent="正在切换配置 "+key+"…正在检查节点并验证代理，最长约90秒。";
  try{
