@@ -104,7 +104,9 @@ class FirstNodeActivationTests(unittest.TestCase):
                 self.assertEqual([item["tag"] for item in full_nodes], ["node-a", "node-b"])
                 probed_ips.append(probe_nodes[0]["settings"]["address"])
             self.assertEqual(len(set(probed_ips)), 3)
-            self.assertEqual(manager.pools.results, [(ip, False) for ip in probed_ips])
+            # Three failures in one config activation are treated as a shared
+            # config/Xray fault; none of the candidate IPs is cooled.
+            self.assertEqual(manager.pools.results, [])
             self.assertIsNone(manager.state.saved)
 
     def test_insufficient_candidates_do_not_mark_config_invalid(self):
@@ -116,6 +118,20 @@ class FirstNodeActivationTests(unittest.TestCase):
             self.assertEqual(len(manager.xray.calls), 1)
             self.assertIn("Candidate pool may be insufficient", str(raised.exception))
             self.assertEqual(len(manager.pools.results), 1)
+
+    def test_one_failed_candidate_is_cooled_when_a_later_candidate_succeeds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = self.make_manager(directory, candidate_count=10, failure_count=1)
+            with patch("app.main.socket.create_connection", return_value=MagicMock()):
+                result = manager.rotate("ipv6", "g1")
+            self.assertTrue(result["ok"])
+            self.assertEqual(len(manager.xray.calls), 2)
+            first_ip = [item for item in manager.xray.calls[0][0]["outbounds"]
+                        if item.get("protocol") == "vless"][0]["settings"]["address"]
+            second_ip = [item for item in manager.xray.calls[1][0]["outbounds"]
+                         if item.get("protocol") == "vless"][0]["settings"]["address"]
+            self.assertNotEqual(first_ip, second_ip)
+            self.assertEqual(manager.pools.results, [(first_ip, False), (second_ip, True)])
 
     def test_one_successful_first_node_probe_activates_complete_multi_node_config(self):
         with tempfile.TemporaryDirectory() as directory:
