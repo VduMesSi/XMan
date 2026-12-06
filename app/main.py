@@ -586,6 +586,7 @@ class Manager:
 
             balancer_tag, balancer_selector = self._balancer_options(config_key)
             last_error = "no eligible candidate"
+            failed_first_candidates: list[tuple[str, str]] = []
             for attempt_number in range(1, 4):
                 try:
                     selected = choose_distinct_ips(candidates, len(node_tags), attempted_first_ips)
@@ -608,8 +609,9 @@ class Manager:
                 except OSError as exc:
                     if not self.wan_alive():
                         raise RuntimeError("WAN unavailable during first-node TCP precheck; candidate not penalized") from exc
-                    self.pools.mark_result(family, first_ip, False)
-                    last_error = f"first node {first_tag} TCP/443 failed for candidate {attempt_number}/3 ({type(exc).__name__})"
+                    failure_reason = f"TCP/443 failed ({type(exc).__name__}: {exc})"
+                    failed_first_candidates.append((first_ip, failure_reason))
+                    last_error = f"first node {first_tag} {failure_reason} for candidate {attempt_number}/3"
                     log.warning("First-node candidate failed TCP precheck: config=%s node=%s ip=%s attempt=%d/3 error=%s",
                                 config_key, first_tag, first_ip, attempt_number, exc)
                     continue
@@ -633,12 +635,21 @@ class Manager:
                 except ProbeVerificationError as exc:
                     if not self.wan_alive():
                         raise RuntimeError("WAN unavailable during first-node proxy verification; candidate not penalized") from exc
-                    self.pools.mark_result(family, first_ip, False)
-                    last_error = f"first node {first_tag} failed end-to-end verification for candidate {attempt_number}/3"
+                    failure_reason = f"end-to-end verification failed ({type(exc).__name__}: {exc})"
+                    failed_first_candidates.append((first_ip, failure_reason))
+                    last_error = f"first node {first_tag} {failure_reason} for candidate {attempt_number}/3"
                     log.warning("First-node probe failed: config=%s node=%s ip=%s attempt=%d/3 error=%s",
                                 config_key, first_tag, first_ip, attempt_number, exc)
                     continue
 
+                # Defer penalties until the activation outcome is known. If one of the
+                # first three distinct candidates succeeds, only the individually failed
+                # candidates are cooled. A shared three-candidate failure is treated as a
+                # possible config/Xray fault and must not poison the IP pool.
+                for failed_ip, failure_reason in failed_first_candidates:
+                    self.pools.mark_result(family, failed_ip, False)
+                    log.warning("Cooling individually failed first-node candidate: config=%s node=%s ip=%s reason=%s",
+                                config_key, first_tag, failed_ip, failure_reason)
                 self.pools.mark_result(family, first_ip, True)
                 self.state.set_active(family, first_ip, str(self.xray.config_path), config_key, domain=domain,
                                       domain_states=domain_states if domain_groups else None,
@@ -652,16 +663,26 @@ class Manager:
                         "verified_candidates": attempt_number, "xray": self.xray.status()}
 
             if len(tested_first_ips) < 3:
+                # Fewer than three distinct candidates were tested, so the failures
+                # remain individually attributable; retain the existing per-IP cooldown.
+                for failed_ip, failure_reason in failed_first_candidates:
+                    self.pools.mark_result(family, failed_ip, False)
+                    log.warning("Cooling individually failed first-node candidate: config=%s node=%s ip=%s reason=%s",
+                                config_key, node_tags[0], failed_ip, failure_reason)
                 raise RuntimeError(
                     f"config {config_key} activation stopped: only {len(tested_first_ips)} distinct "
                     f"first-node candidate(s) could be tested; three tests are required to reject a config. "
                     f"Candidate pool may be insufficient. Last error: {last_error}"
                 )
-            log.error("Config rejected after three distinct first-node candidates failed: config=%s node=%s ips=%s",
-                      config_key, node_tags[0], sorted(tested_first_ips))
+            log.error(
+                "Config rejected after three distinct first-node candidates failed; no IP cooldown applied: "
+                "config=%s node=%s ips=%s failures=%s",
+                config_key, node_tags[0], sorted(tested_first_ips), failed_first_candidates,
+            )
             raise RuntimeError(
                 f"config {config_key} rejected: first node {node_tags[0]} failed on 3 distinct IP candidates "
-                f"({', '.join(sorted(tested_first_ips))}); last error: {last_error}"
+                f"({', '.join(sorted(tested_first_ips))}); no IPs were cooled because all three probes failed. "
+                f"Possible config/Xray fault. Last error: {last_error}"
             )
         finally:
             self._rotation_lock.release()
