@@ -1156,8 +1156,23 @@ async def status() -> dict[str, Any]:
     runtime_node_ips = runtime_proxy_node_ips()
     faults = fault_history.list_recent() + manager.pools.domain_fault_events(20)
     faults.sort(key=lambda item: str(item.get("timestamp", "")), reverse=True)
+    rotation_active = manager.rotation_window_open()
+    rotation_status: dict[str, Any] = {
+        "active": rotation_active,
+        "timezone": "Asia/Taipei",
+        "window_start": "08:15",
+        "window_end": "23:59",
+    }
+    if not rotation_active:
+        resume_at = datetime.now(ROTATION_TIMEZONE).replace(
+            hour=8, minute=15, second=0, microsecond=0
+        )
+        if datetime.now(ROTATION_TIMEZONE).time().replace(tzinfo=None) >= datetime_time(8, 15):
+            resume_at += timedelta(days=1)
+        rotation_status["resume_at"] = resume_at.isoformat()
     return {"active": manager.state.get(), "runtime_ips": list(dict.fromkeys(runtime_node_ips.values())),
             "runtime_node_ips": runtime_node_ips,
+            "automatic_rotation": rotation_status,
             "pools": manager.pools.counts(),
             "permanent_ips": manager.pools.permanent_counts(),
             "faults": faults[:20],
