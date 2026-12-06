@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import unittest
-from datetime import datetime
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta, timezone
 
 from app.main import Manager
 
 
-TAIPEI = ZoneInfo("Asia/Taipei")
+TAIPEI = timezone(timedelta(hours=8), "Asia/Taipei")
 
 
 class AutomaticRotationWindowTests(unittest.TestCase):
