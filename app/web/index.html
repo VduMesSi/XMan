@@ -40,6 +40,10 @@ h2{font-size:16px;margin:0}.config-list{display:flex;flex-wrap:wrap;gap:9px}
 .pool-switch-group .status-line{margin:0}
 .pool-switch-group button{padding:6px 11px;font-size:12px}
 .status-line{font-size:12px;color:#94a3b8;margin-top:12px}.ok{color:#34d399}.bad{color:#f87171}
+.rotation-status{display:flex;align-items:center;gap:9px;padding:10px 12px;margin:0 0 14px;border:1px solid #14532d;border-radius:9px;background:#10271f;color:#86efac;font-size:13px;font-weight:650}
+.rotation-status.sleeping{border-color:#475569;background:#1e293b;color:#cbd5e1}
+.rotation-dot{width:8px;height:8px;border-radius:50%;background:#34d399;flex:0 0 auto}
+.rotation-status.sleeping .rotation-dot{background:#94a3b8}
 dialog{width:min(420px,calc(100% - 28px));border:1px solid #3b4a60;border-radius:14px;background:#172235;color:#e5e7eb;padding:22px;box-shadow:0 24px 70px #0009}
 dialog::backdrop{background:#020617bb}label{display:block;color:#aab7c8;font-size:13px;margin:14px 0 7px}
 input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:11px;border-radius:8px}
@@ -72,6 +76,7 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
     <h2>运行状态</h2>
     <button id="refresh" class="secondary" type="button" title="刷新">↻</button>
   </div>
+  <div id="rotation-status" class="rotation-status sleeping" role="status" aria-live="polite"><span class="rotation-dot"></span><span>自动轮换状态读取中…</span></div>
   <div class="metrics">
     <div class="metric"><div class="metric-label">Active IP（运行节点）</div><div id="active-ip" class="ip-list"><span class="metric-sub">—</span></div><div id="active-family" class="metric-sub">当前运行配置中的出口地址</div></div>
     <div class="metric"><div class="metric-label">永久优选库 IP（合计）</div><div id="pool-total" class="metric-value">—</div><div id="pool-breakdown" class="metric-sub">有效 — · 历史 —</div><div class="metric-sub">lax（CF）：<strong id="permanent-lax">—</strong></div><div class="metric-sub">jpn（G）：<strong id="permanent-jpn">—</strong></div><div class="metric-sub">fra（备用）：<strong id="permanent-fra">—</strong></div></div>
@@ -279,6 +284,16 @@ async function refresh(){
  try{
   const [data,configs]=await Promise.all([api("/api/v1/status"),api("/api/v1/configs")]);
   const active=data.active||{},pools=data.pools||{},access=data.access||{};
+  const rotation=data.automatic_rotation||{};
+  const rotationBanner=$("rotation-status");
+  rotationBanner.classList.toggle("sleeping",!rotation.active);
+  const rotationText=rotation.active
+   ?"自动轮换：活动中（08:15–23:59，台湾时间）"
+   :"自动轮换：休眠中 · 每日 08:15 恢复（台湾时间）";
+  rotationBanner.replaceChildren();
+  const rotationDot=document.createElement("span");rotationDot.className="rotation-dot";
+  const rotationLabel=document.createElement("span");rotationLabel.textContent=rotationText;
+  rotationBanner.append(rotationDot,rotationLabel);
   // Display actual addresses read from Xray's loaded runtime config.
   const runtimeNodes=data.runtime_node_ips&&typeof data.runtime_node_ips==="object"
    ?Object.entries(data.runtime_node_ips):[];
