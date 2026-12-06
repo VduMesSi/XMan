@@ -77,7 +77,7 @@ input{width:100%;background:#0b1220;border:1px solid #475569;color:#fff;padding:
 
 <section class="card">
   <div class="section-head"><h2>Config</h2><div style="display:flex;align-items:center;gap:10px"><span id="selected-config" class="status-line">—</span><button id="refresh-configs" class="secondary" type="button" title="刷新配置列表" aria-label="刷新配置列表">↻</button></div></div>
-  <div id="config-layout" class="config-layout"><div class="config-column"><div class="config-column-head"><span class="config-column-title">CF 标准配置</span></div><div class="config-list">读取中…</div></div><div class="config-column"><div class="config-column-head"><span class="config-column-title">CF 合并配置</span></div><div class="config-list">读取中…</div></div><div class="config-column"><div class="config-column-head"><span class="config-column-title">G 配置</span></div><div class="config-list">读取中…</div></div></div>
+  <div id="config-layout" class="config-layout"><div class="config-column"><div class="config-column-head"></div><div class="config-list">读取中…</div></div><div class="config-column"><div class="config-column-head"></div><div class="config-list">读取中…</div></div><div class="config-column"><div class="config-column-head"></div><div class="config-list">读取中…</div></div></div>
   <p id="action"></p>
 </section>
 
@@ -271,13 +271,12 @@ function renderConfigOptions(configs){
  const mergedKeys=["cf12","cfu"];
  const groups=[
   {title:"CF 标准配置",keys:["cf1","cf2","cf5x","cf6x","cf7x"],match:item=>item.family==="lax"&&!mergedKeys.includes(String(item.key).toLowerCase())&&!/^g/i.test(item.key),pool:"cf"},
-  {title:"CF 合并配置",keys:mergedKeys,match:item=>mergedKeys.includes(String(item.key).toLowerCase()),pool:null},
+  {title:"CF 合并配置",keys:mergedKeys,match:item=>mergedKeys.includes(String(item.key).toLowerCase()),pool:"cf"},
   {title:"G 配置",keys:["g1","g2","g3"],match:item=>item.family==="jpn"||/^g/i.test(item.key),pool:"g"}
  ];
  groups.forEach(group=>{
   const column=document.createElement("div");column.className="config-column";
   const head=document.createElement("div");head.className="config-column-head";
-  const title=document.createElement("span");title.className="config-column-title";title.textContent=group.title;head.appendChild(title);
   if(group.pool)renderPoolSwitchGroup(head,configs,group.pool);
   column.appendChild(head);
   const list=document.createElement("div");list.className="config-list";
@@ -355,7 +354,7 @@ async function refresh(){
   }
   $("access-hint").textContent="HTTP "+(access.http_port??"—")+" · SOCKS5 "+(access.socks5_port??"—")+" · API "+(access.api_port??"—");
   $("xray-state").textContent=data.xray?.running?"运行中":"未运行";
-  $("xray-state").className=data.xray?.running?"ok":"bad";
+  $("xray-state").className="status-item-value "+(data.xray?.running?"ok":"bad");
   $("selected-config").textContent=configs.selected||"—";
   renderDomainList(configs);
   const faultContainer=$("fault-list");faultContainer.replaceChildren();
