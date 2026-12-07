@@ -993,6 +993,7 @@ async def rotation_scheduler() -> None:
     scheduled_config = manager.state.get_selected_config()
     next_domain_rotations: dict[str, float] = {}
     next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
+    health_paused = False
     settings_signature = manager._settings_file_signature
 
     def reset_domain_schedule(config_key: str | None, now: float) -> dict[str, float]:
@@ -1039,12 +1040,25 @@ async def rotation_scheduler() -> None:
                     next_domain_rotations[group_key] = time.monotonic() + random.uniform(120, 300)
 
         now = time.monotonic()
-        if now >= next_health:
-            try:
-                await asyncio.to_thread(manager.health_check)
-            except Exception:
-                log.exception("Proxy health recovery failed")
-            next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
+        if not rotation_window_open:
+            # Fully pause automatic health checks during the sleep window.
+            # Schedule the next check after the window reopens; do not replay
+            # a health check that became overdue overnight.
+            if not health_paused:
+                next_health = (
+                    time.monotonic()
+                    + manager.seconds_until_rotation_window()
+                    + random.uniform(8 * 60, 20 * 60)
+                )
+                health_paused = True
+        else:
+            health_paused = False
+            if now >= next_health:
+                try:
+                    await asyncio.to_thread(manager.health_check)
+                except Exception:
+                    log.exception("Proxy health recovery failed")
+                next_health = time.monotonic() + random.uniform(8 * 60, 20 * 60)
 
         if rotation_window_open and now >= next_rotation:
             selected = manager.state.get_selected_config()
@@ -1070,11 +1084,12 @@ async def rotation_scheduler() -> None:
                     log.exception("Scheduled rotation failed; retrying after a short backoff")
                     next_rotation = time.monotonic() + random.uniform(120, 300)
 
-        deadlines = [next_health]
         if rotation_window_open:
-            deadlines.extend([next_rotation, *next_domain_rotations.values()])
+            deadlines = [next_health, next_rotation, *next_domain_rotations.values()]
         else:
-            deadlines.append(time.monotonic() + manager.seconds_until_rotation_window())
+            # Ignore all automatic-task deadlines while sleeping; wake only
+            # for the next active window or an explicit API scheduling change.
+            deadlines = [time.monotonic() + manager.seconds_until_rotation_window()]
         timeout = max(0.0, min(deadlines) - time.monotonic())
         try:
             await asyncio.wait_for(scheduler_wakeup.wait(), timeout=timeout)
