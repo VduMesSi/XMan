@@ -27,6 +27,10 @@ class XrayRollbackError(RuntimeError):
     """Raised when the previous Xray config cannot be restored and verified."""
 
 
+class FullActivationError(RuntimeError):
+    """The first-node probe passed, but the complete config could not be activated."""
+
+
 class LocalProxyError(RuntimeError):
     pass
 
