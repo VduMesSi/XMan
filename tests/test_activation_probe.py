@@ -166,7 +166,7 @@ class FirstNodeActivationTests(unittest.TestCase):
             manager = self.make_manager(directory, candidate_count=10)
             manager.xray.full_failure_calls = {1}
             with patch("app.main.socket.create_connection", return_value=MagicMock()):
-                with self.assertRaisesRegex(ProxyVerificationError, "full multi-node"):
+                with self.assertRaisesRegex(FullActivationError, "full multi-node"):
                     manager.rotate("ipv6", "g1")
             self.assertEqual(manager.pools.results, [])
             self.assertIsNone(manager.state.saved)
