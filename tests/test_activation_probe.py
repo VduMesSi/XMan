@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from app.main import Manager
-from app.services.xray_process import ProbeVerificationError
+from app.services.xray_process import ProbeVerificationError, ProxyVerificationError
 
 
 def node(tag: str) -> dict:
@@ -57,11 +57,14 @@ class FakeState:
 class FakeXray:
     def __init__(self, failure_count=0):
         self.failure_count = failure_count
+        self.full_failure_calls = set()
         self.calls = []
         self.config_path = Path("/tmp/xray-probe-test-config.json")
 
     def apply_probe_then_full(self, probe, full):
         self.calls.append((probe, full))
+        if len(self.calls) in self.full_failure_calls:
+            raise ProxyVerificationError("full multi-node proxy verification failed")
         if len(self.calls) <= self.failure_count:
             raise ProbeVerificationError("first outbound proxy verification failed")
 
@@ -141,6 +144,32 @@ class FirstNodeActivationTests(unittest.TestCase):
             ])
             self.assertEqual(result["verified_candidates"], 3)
             self.assertEqual(result["ip"], probed_ips[2])
+
+    def test_full_activation_failure_after_success_preserves_last_successful_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = self.make_manager(directory, candidate_count=10, failure_count=1)
+            manager.xray.full_failure_calls = {3}
+            with patch("app.main.socket.create_connection", return_value=MagicMock()):
+                result = manager.rotate("ipv6", "g1")
+            probed_ips = [
+                [item for item in call[0]["outbounds"] if item.get("protocol") == "vless"][0]["settings"]["address"]
+                for call in manager.xray.calls
+            ]
+            self.assertEqual(len(manager.xray.calls), 3)
+            self.assertEqual(manager.pools.results, [(probed_ips[0], False), (probed_ips[1], True)])
+            self.assertEqual(result["ip"], probed_ips[1])
+            self.assertEqual(result["ips"]["node-a"], probed_ips[1])
+            self.assertEqual(manager.state.saved[0][1], probed_ips[1])
+
+    def test_full_activation_failure_without_prior_success_does_not_cool_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = self.make_manager(directory, candidate_count=10)
+            manager.xray.full_failure_calls = {1}
+            with patch("app.main.socket.create_connection", return_value=MagicMock()):
+                with self.assertRaisesRegex(ProxyVerificationError, "full multi-node"):
+                    manager.rotate("ipv6", "g1")
+            self.assertEqual(manager.pools.results, [])
+            self.assertIsNone(manager.state.saved)
 
     def test_one_successful_first_node_probe_activates_complete_multi_node_config(self):
         with tempfile.TemporaryDirectory() as directory:
