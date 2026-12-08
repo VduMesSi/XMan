@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from app.main import Manager
-from app.services.xray_process import ProbeVerificationError, ProxyVerificationError
+from app.services.xray_process import FullActivationError, ProbeVerificationError
 
 
 def node(tag: str) -> dict:
@@ -64,7 +64,7 @@ class FakeXray:
     def apply_probe_then_full(self, probe, full):
         self.calls.append((probe, full))
         if len(self.calls) in self.full_failure_calls:
-            raise ProxyVerificationError("full multi-node proxy verification failed")
+            raise FullActivationError("full multi-node proxy verification failed")
         if len(self.calls) <= self.failure_count:
             raise ProbeVerificationError("first outbound proxy verification failed")
 
