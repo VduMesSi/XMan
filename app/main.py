@@ -25,7 +25,7 @@ from .core.fault_history import FaultHistory
 from .core.runtime_state import RuntimeState
 from .core.selector import choose_distinct_ips, choose_ip
 from .proxy.config_builder import build_runtime_config, build_probe_config, proxy_outbounds
-from .services.xray_process import LocalProxyError, ProbeVerificationError, ProxyVerificationError, XrayProcess
+from .services.xray_process import FullActivationError, LocalProxyError, ProbeVerificationError, ProxyVerificationError, XrayProcess
 from .services.geo_manager import GeoManager
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -670,7 +670,7 @@ class Manager:
                     log.warning("First-node probe failed: config=%s node=%s ip=%s attempt=%d/3 error=%s",
                                 config_key, first_tag, first_ip, attempt_number, exc)
                     continue
-                except ProxyVerificationError as exc:
+                except FullActivationError as exc:
                     # The first-node probe passed, but activation of the complete
                     # multi-node config failed. This is not attributable to the
                     # first-node IP. apply_probe_then_full() restores the config
