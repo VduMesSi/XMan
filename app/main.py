@@ -670,6 +670,21 @@ class Manager:
                     log.warning("First-node probe failed: config=%s node=%s ip=%s attempt=%d/3 error=%s",
                                 config_key, first_tag, first_ip, attempt_number, exc)
                     continue
+                except ProxyVerificationError as exc:
+                    # The first-node probe passed, but activation of the complete
+                    # multi-node config failed. This is not attributable to the
+                    # first-node IP. apply_probe_then_full() restores the config
+                    # that was active before this attempt; if an earlier candidate
+                    # completed successfully, keep it and commit that known-good
+                    # candidate below. Otherwise abort without IP feedback.
+                    if successful_first_candidates:
+                        log.error(
+                            "Full config activation failed after an earlier candidate succeeded; "
+                            "preserving the last successful activation: config=%s node=%s ip=%s error=%s",
+                            config_key, first_tag, first_ip, exc,
+                        )
+                        break
+                    raise
 
                 successful_first_candidates.append((first_ip, ip_by_tag, transport, xhttp, domain or "", domain_states))
                 # Preserve the fast path: if candidate 1 succeeds, no further probes
