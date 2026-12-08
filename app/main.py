@@ -549,6 +549,49 @@ class Manager:
         result["config"] = config_key
         return result
 
+    def activate_midnight_cfu(self) -> dict[str, Any]:
+        """Activate CFU at midnight, falling back from three failed LAX IPs to FRA."""
+        self.refresh_configs()
+        config_key = "cfu"
+        if config_key not in self.configs:
+            raise ValueError("midnight activation requires config_cfu.json")
+
+        previous_pool = self.state.get_pool_selections()["cf"]
+        self.state.set_pool_selection("cf", "lax")
+        try:
+            try:
+                result = self.rotate("lax", config_key)
+                result["midnight_activation"] = True
+                return result
+            except RuntimeError as exc:
+                message = str(exc)
+                all_three_lax_failed = (
+                    "rejected: first node " in message
+                    and "failed on 3 distinct IP candidates" in message
+                )
+                if not all_three_lax_failed:
+                    raise
+
+                log.warning(
+                    "Midnight CFU activation: three distinct LAX candidates failed; "
+                    "switching CF pool to FRA and retrying: %s", message
+                )
+                self.state.set_pool_selection("cf", "fra")
+                try:
+                    result = self.rotate("fra", config_key)
+                    result["midnight_activation"] = True
+                    result["pool_fallback"] = {"from": "lax", "to": "fra"}
+                    return result
+                except Exception:
+                    self.state.set_pool_selection("cf", previous_pool)
+                    raise
+        except Exception:
+            # Keep the configured pool selection consistent with the runtime
+            # when the midnight activation cannot be completed.
+            if self.state.get_pool_selections()["cf"] != previous_pool:
+                self.state.set_pool_selection("cf", previous_pool)
+            raise
+
     def rotate(self, family: str, config_key: str | None = None,
                rotate_domain: bool = False) -> dict[str, Any]:
         """Activate a config by probing only its first proxy node, then enabling all nodes."""
@@ -987,15 +1030,56 @@ def require_token(authorization: str | None = Header(default=None)) -> None:
 scheduler_wakeup = asyncio.Event()
 
 
+def seconds_until_taipei_midnight(now: datetime | None = None) -> float:
+    current = now or datetime.now(ROTATION_TIMEZONE)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=ROTATION_TIMEZONE)
+    local = current.astimezone(ROTATION_TIMEZONE)
+    target = datetime.combine(local.date() + timedelta(days=1), datetime_time.min,
+                              tzinfo=ROTATION_TIMEZONE)
+    return max(0.0, (target - local).total_seconds())
+
+
+async def run_midnight_cfu_once() -> None:
+    """Run the daily CFU activation once during the 00:00–08:15 sleep window."""
+    local_now = datetime.now(ROTATION_TIMEZONE)
+    if local_now.time().replace(tzinfo=None) >= datetime_time(8, 15):
+        return
+
+    today = local_now.date().isoformat()
+    marker = manager.state.path.parent / "midnight-cfu-activation-date"
+    try:
+        if marker.read_text(encoding="utf-8").strip() == today:
+            return
+    except OSError:
+        pass
+
+    try:
+        result = await asyncio.to_thread(manager.activate_midnight_cfu)
+        log.info("Daily midnight CFU activation completed: %s", result)
+    except Exception:
+        log.exception("Daily midnight CFU activation failed; preserving the previous runtime")
+    finally:
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(today, encoding="utf-8")
+        except OSError:
+            log.exception("Could not persist the midnight CFU activation date")
+
+
 async def rotation_scheduler() -> None:
     while True:
+        # If the service starts during the sleep window, perform today's
+        # midnight activation before attempting to restore/bootstrap Xray.
+        await run_midnight_cfu_once()
         # Restore an already-committed Xray config at any hour; bootstrap itself
         # defers any new IP/config activation until the automatic window opens.
         if await asyncio.to_thread(manager.bootstrap):
             break
         if not manager.rotation_window_open():
-            delay = manager.seconds_until_rotation_window()
-            log.info("Automatic IP/domain rotation is paused; next window opens at 08:15 Asia/Taipei")
+            delay = min(manager.seconds_until_rotation_window(),
+                         seconds_until_taipei_midnight())
+            log.info("Automatic IP/domain rotation is paused; waiting for midnight activation or 08:15 resume")
             try:
                 await asyncio.wait_for(scheduler_wakeup.wait(), timeout=delay)
             except asyncio.TimeoutError:
@@ -1023,6 +1107,9 @@ async def rotation_scheduler() -> None:
 
     next_domain_rotations = reset_domain_schedule(scheduled_config, time.monotonic())
     while True:
+        # The midnight deadline is also checked in the main loop, so crossing
+        # 00:00 activates CFU even when the service has been running all day.
+        await run_midnight_cfu_once()
         # Wait only until the nearest deadline, or until an API action changes scheduling state.
         scheduler_wakeup.clear()
         now = time.monotonic()
@@ -1100,11 +1187,14 @@ async def rotation_scheduler() -> None:
                     next_rotation = time.monotonic() + random.uniform(120, 300)
 
         if rotation_window_open:
-            deadlines = [next_health, next_rotation, *next_domain_rotations.values()]
+            deadlines = [next_health, next_rotation, *next_domain_rotations.values(),
+                         time.monotonic() + seconds_until_taipei_midnight()]
         else:
-            # Ignore all automatic-task deadlines while sleeping; wake only
-            # for the next active window or an explicit API scheduling change.
-            deadlines = [time.monotonic() + manager.seconds_until_rotation_window()]
+            # Ignore automatic-task deadlines while sleeping, but wake at
+            # midnight for CFU activation and again at 08:15 to resume tasks.
+            sleep_until = min(manager.seconds_until_rotation_window(),
+                              seconds_until_taipei_midnight())
+            deadlines = [time.monotonic() + sleep_until]
         timeout = max(0.0, min(deadlines) - time.monotonic())
         try:
             await asyncio.wait_for(scheduler_wakeup.wait(), timeout=timeout)
