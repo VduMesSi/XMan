@@ -283,10 +283,16 @@ class XrayProcess:
                     raise ProbeVerificationError(str(exc)) from exc
                 # The probe has passed. The full config is now activated with
                 # all original outbounds and load-balancer rules intact.
-                self.apply(full)
+                try:
+                    self.apply(full)
+                except Exception as exc:
+                    raise FullActivationError(
+                        f"first-node probe passed but full config activation failed: {exc}"
+                    ) from exc
             except Exception:
                 # apply() rolls back to the immediately previous config. That
                 # may be the probe config, so restore the pre-operation snapshot.
+                # Restore the pre-operation runtime before reporting any failure.
                 try:
                     self._restore_snapshot(previous)
                 except XrayRollbackError:
