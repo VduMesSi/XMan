@@ -176,6 +176,29 @@ def _sync_shared_proxy_fields(source: dict[str, Any], target: dict[str, Any]) ->
         elif isinstance(target_section, dict):
             target_section.pop("serverName", None)
 
+    source_ws = source_stream.get("wsSettings")
+    target_ws = target_stream.get("wsSettings")
+    if isinstance(source_ws, dict):
+        if not isinstance(target_ws, dict):
+            target_ws = {}
+            target_stream["wsSettings"] = target_ws
+        if "path" in source_ws:
+            target_ws["path"] = copy.deepcopy(source_ws["path"])
+        else:
+            target_ws.pop("path", None)
+        server_name = None
+        for section in ("tlsSettings", "realitySettings"):
+            settings = source_stream.get(section)
+            if isinstance(settings, dict) and settings.get("serverName"):
+                server_name = settings["serverName"]
+                break
+        if server_name:
+            target_ws["host"] = copy.deepcopy(server_name)
+        else:
+            target_ws.pop("host", None)
+    elif isinstance(target_ws, dict):
+        target_stream.pop("wsSettings", None)
+
     source_xhttp = source_stream.get("xhttpSettings")
     target_xhttp = target_stream.get("xhttpSettings")
     if isinstance(source_xhttp, dict):
@@ -210,6 +233,23 @@ def _build(payload: dict[str, Any]) -> dict[str, Any]:
     others = payload.get("other_outbounds", [])
     if not isinstance(others, list) or any(not isinstance(x, dict) for x in others):
         raise HTTPException(status_code=400, detail="other_outbounds 必须是对象数组")
+    # WS Host is intentionally canonicalized from TLS/Reality serverName,
+    # including the first node which is copied directly from the editable template.
+    template_stream = template.get("streamSettings")
+    if isinstance(template_stream, dict):
+        template_ws = template_stream.get("wsSettings")
+        if isinstance(template_ws, dict):
+            server_name = None
+            for section in ("tlsSettings", "realitySettings"):
+                section_settings = template_stream.get(section)
+                if isinstance(section_settings, dict) and section_settings.get("serverName"):
+                    server_name = section_settings["serverName"]
+                    break
+            if server_name:
+                template_ws["host"] = copy.deepcopy(server_name)
+            else:
+                template_ws.pop("host", None)
+
     original_tag = template.get("tag")
     if not isinstance(original_tag, str) or not original_tag:
         raise HTTPException(status_code=400, detail="代理模板必须包含 tag")
