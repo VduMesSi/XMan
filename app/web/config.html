@@ -223,7 +223,7 @@ async function saveAs(){
  body.overwrite=exists;
  const d=await api("/api/v1/config-editor/files",{method:"POST",body:JSON.stringify(body)});
  loadedKey=d.key;await refreshFiles();
- if(!$("files").querySelector('option[value="'+CSS.escape(loadedKey)+'"]')){
+ if(![...$("files").options].some(option=>option.value===loadedKey)){
   $("files").add(new Option(d.filename,loadedKey));
  }
  $("files").value=loadedKey;
