@@ -285,10 +285,20 @@ class XrayProcess:
             if not self._verify_proxy():
                 raise ProxyVerificationError("previous Xray config failed end-to-end verification")
         except Exception as exc:
+            proc = self.process
+            pid = proc.pid if proc is not None else None
+            exit_code = proc.poll() if proc is not None else None
+            try:
+                with socket.create_connection((self.verify_host, self.verify_port), timeout=0.2):
+                    listener = "reachable"
+            except OSError:
+                listener = "unreachable"
             self._stop()
             raise XrayRollbackError(
                 f"could not restore original runtime config "
-                f"(log={self.log_path}): {exc}"
+                f"(pid={pid}, exit_code={exit_code}, "
+                f"listener={self.verify_host}:{self.verify_port} {listener}, "
+                f"log={self.log_path}): {exc}"
             ) from exc
 
     def apply(self, config: dict[str, Any]) -> None:
