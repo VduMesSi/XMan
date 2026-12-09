@@ -123,7 +123,8 @@ function syncOutboundFields(template){
  for(const [field,id] of [["network","ob-network"],["security","ob-security"]]){
   const value=$(id).value.trim();if(value)stream[field]=value;else delete stream[field];
  }
- const sni=$("ob-sni").value.trim();\n $("ws-host").value=sni;
+ const sni=$("ob-sni").value.trim();
+ $("ws-host").value=sni;
  if(stream.security==="reality"||stream.realitySettings){
   if(sni){stream.realitySettings=stream.realitySettings||{};stream.realitySettings.serverName=sni;}
   else if(stream.realitySettings)delete stream.realitySettings.serverName;
@@ -269,7 +270,8 @@ $("save").onclick=()=>save().catch(e=>status(e.message,"error"));
 $("saveas").onclick=()=>saveAs().catch(e=>status(e.message,"error"));
 
 // Keep the raw JSON editor and structured fields synchronized. A valid JSON edit is authoritative.
-$("template").addEventListener("input",()=>{try{const t=parse("template");setOutboundFields(t);setWs(t);setXhttp(t)}catch{}});\n$("ob-sni").addEventListener("input",()=>{$("ws-host").value=$("ob-sni").value.trim();});
+$("template").addEventListener("input",()=>{try{const t=parse("template");setOutboundFields(t);setWs(t);setXhttp(t)}catch{}});
+$("ob-sni").addEventListener("input",()=>{$("ws-host").value=$("ob-sni").value.trim();});
 $("ob-network").addEventListener("input",()=>{
  const stream={network:$("ob-network").value.trim()};
  let existing={};try{existing=parse("template").streamSettings||{}}catch{}
