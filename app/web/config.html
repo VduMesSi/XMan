@@ -222,7 +222,11 @@ async function saveAs(){
  if(exists&&!confirm("目标配置已存在，确认覆盖？"))return;
  body.overwrite=exists;
  const d=await api("/api/v1/config-editor/files",{method:"POST",body:JSON.stringify(body)});
- loadedKey=d.key;await refreshFiles();$("files").value=loadedKey;
+ loadedKey=d.key;await refreshFiles();
+ if(!$("files").querySelector('option[value="'+CSS.escape(loadedKey)+'"]')){
+  $("files").add(new Option(d.filename,loadedKey));
+ }
+ $("files").value=loadedKey;
  status("另存成功："+d.filename+"；已加入 Config Manager 配置列表。","ok");
 }
 $("files").addEventListener("change",()=>{if(!$("files").value)return;const select=$("files");select.disabled=true;load().catch(e=>status(e.message,"error")).finally(()=>{select.disabled=false;});});
