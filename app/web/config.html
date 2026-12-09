@@ -74,7 +74,14 @@ textarea{min-height:220px;resize:vertical;line-height:1.5}.small textarea{min-he
 <div><label>flow</label><input id="ob-flow"></div><div><label>network</label><input id="ob-network"></div>
 <div><label>security</label><input id="ob-security"></div><div><label>TLS / Reality serverName</label><input id="ob-sni"></div>
 </div>
-<div id="xhttp-panel" hidden>
+<div id="ws-panel">
+<h2 style="margin-top:18px">WebSocket（WS）设置</h2>
+<p class="hint">映射到 streamSettings.wsSettings。host 自动与 TLS / Reality serverName 保持一致；path 可独立编辑并同步到六个节点。</p>
+<div class="xhttp">
+<div><label>WS path</label><input id="ws-path" placeholder="/path"></div>
+<div><label>WS host（自动同步 ServerName）</label><input id="ws-host" placeholder="domain.example" readonly></div>
+</div></div>
+<div id="xhttp-panel">
 <h2 style="margin-top:18px">XHTTP 可视化设置</h2>
 <p class="hint">下方字段映射到 streamSettings.xhttpSettings；完整 extra 对象可继续扩展。未启用 XHTTP 时可留空。</p>
 <div class="xhttp">
@@ -116,7 +123,7 @@ function syncOutboundFields(template){
  for(const [field,id] of [["network","ob-network"],["security","ob-security"]]){
   const value=$(id).value.trim();if(value)stream[field]=value;else delete stream[field];
  }
- const sni=$("ob-sni").value.trim();
+ const sni=$("ob-sni").value.trim();\n $("ws-host").value=sni;
  if(stream.security==="reality"||stream.realitySettings){
   if(sni){stream.realitySettings=stream.realitySettings||{};stream.realitySettings.serverName=sni;}
   else if(stream.realitySettings)delete stream.realitySettings.serverName;
@@ -124,6 +131,13 @@ function syncOutboundFields(template){
   if(sni){stream.tlsSettings=stream.tlsSettings||{};stream.tlsSettings.serverName=sni;}
   else if(stream.tlsSettings)delete stream.tlsSettings.serverName;
  }
+}
+function setWs(template){
+ const stream=template.streamSettings||{},ws=stream.wsSettings;
+ const value=ws&&typeof ws==="object"&&!Array.isArray(ws)?ws:{};
+ $("ws-path").value=value.path||"";
+ const tls=stream.tlsSettings||{},reality=stream.realitySettings||{};
+ $("ws-host").value=tls.serverName||reality.serverName||"";
 }
 function setXhttp(template){
  const stream=template.streamSettings||{},x=stream.xhttpSettings;
@@ -136,6 +150,16 @@ function setXhttp(template){
 }
 function collect(){
  const template=parse("template");syncOutboundFields(template);const stream=template.streamSettings||{};
+ const wsPath=$("ws-path").value.trim();
+ const sni=$("ob-sni").value.trim();
+ const wsExisting=stream.wsSettings&&typeof stream.wsSettings==="object"&&!Array.isArray(stream.wsSettings);
+ if(stream.network==="ws"||wsExisting||wsPath){
+  const ws=wsExisting?{...stream.wsSettings}:{};
+  if(wsPath)ws.path=wsPath;else delete ws.path;
+  if(sni)ws.host=sni;else delete ws.host;
+  stream.wsSettings=ws;
+  template.streamSettings=stream;
+ }
  const xhttpEnabled=!$("xhttp-panel").hidden;
  const path=xhttpEnabled?$("xh-path").value:"",host=xhttpEnabled?$("xh-host").value:"",mode=xhttpEnabled?$("xh-mode").value:"",extra=xhttpEnabled?parse("xh-extra"):{};
  if(!extra||typeof extra!=="object"||Array.isArray(extra))throw Error("xhttpSettings.extra 必须是 JSON 对象");
@@ -205,7 +229,7 @@ async function refreshFiles(){
 async function load(){
  const key=$("files").value;if(!key)throw Error("请先选择配置文件");
  const d=await api("/api/v1/config-editor/files/"+encodeURIComponent(key));loadedKey=d.key;otherRoot=d.other_root||{};$("files").value=loadedKey;
- put("log",d.log);put("dns",d.dns);put("inbounds",d.inbounds);put("routing",d.routing);put("template",d.proxy_template);const nodeSet=(d.proxy_nodes||[d.proxy_template]).slice(0,6);while(nodeSet.length<6)nodeSet.push(JSON.parse(JSON.stringify(d.proxy_template)));put("proxy-nodes",nodeSet);put("others",d.other_outbounds);setOutboundFields(d.proxy_template);setXhttp(d.proxy_template);
+ put("log",d.log);put("dns",d.dns);put("inbounds",d.inbounds);put("routing",d.routing);put("template",d.proxy_template);const nodeSet=(d.proxy_nodes||[d.proxy_template]).slice(0,6);while(nodeSet.length<6)nodeSet.push(JSON.parse(JSON.stringify(d.proxy_template)));put("proxy-nodes",nodeSet);put("others",d.other_outbounds);setOutboundFields(d.proxy_template);setWs(d.proxy_template);setXhttp(d.proxy_template);
  status("已载入 "+key+"；识别到 "+d.proxy_count+" 个代理 outbound，六节点参数已保留；可视化字段编辑第一个节点。","ok");
 }
 async function save(){
@@ -245,7 +269,7 @@ $("save").onclick=()=>save().catch(e=>status(e.message,"error"));
 $("saveas").onclick=()=>saveAs().catch(e=>status(e.message,"error"));
 
 // Keep the raw JSON editor and structured fields synchronized. A valid JSON edit is authoritative.
-$("template").addEventListener("input",()=>{try{const t=parse("template");setOutboundFields(t);setXhttp(t)}catch{}});
+$("template").addEventListener("input",()=>{try{const t=parse("template");setOutboundFields(t);setWs(t);setXhttp(t)}catch{}});\n$("ob-sni").addEventListener("input",()=>{$("ws-host").value=$("ob-sni").value.trim();});
 $("ob-network").addEventListener("input",()=>{
  const stream={network:$("ob-network").value.trim()};
  let existing={};try{existing=parse("template").streamSettings||{}}catch{}
