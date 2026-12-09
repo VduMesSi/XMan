@@ -98,11 +98,26 @@ class XrayProcess:
             self._log_handle.close()
             self._log_handle = None
             raise
-        time.sleep(0.5)
-        if self.process.poll() is not None:
-            code = self.process.returncode
-            self.process = None
-            raise RuntimeError(f"Xray exited during startup (code={code}); inspect {self.log_path}")
+        deadline = time.monotonic() + 12.0
+        while time.monotonic() < deadline:
+            if self.process.poll() is not None:
+                code = self.process.returncode
+                self.process = None
+                raise RuntimeError(
+                    f"Xray exited during startup (code={code}); inspect {self.log_path}"
+                )
+            try:
+                with socket.create_connection((self.verify_host, self.verify_port), timeout=0.3):
+                    return
+            except OSError:
+                time.sleep(0.1)
+        proc = self.process
+        pid = proc.pid if proc is not None and proc.poll() is None else None
+        raise LocalProxyError(
+            f"Xray process did not open HTTP inbound "
+            f"{self.verify_host}:{self.verify_port} within 12 seconds "
+            f"(pid={pid}); inspect {self.log_path}"
+        )
 
     def _configure_verify_endpoint(self) -> None:
         """Read the actual HTTP inbound endpoint from the active Xray config."""
@@ -213,95 +228,125 @@ class XrayProcess:
                 self._stop()
                 raise
 
-    def apply(self, config: dict[str, Any]) -> None:
-        with self._lock:
-            self.runtime_dir.mkdir(parents=True, exist_ok=True)
-            fd, tmp_name = tempfile.mkstemp(prefix="xray-candidate-", suffix=".json", dir=self.runtime_dir)
-            os.close(fd)
-            candidate = Path(tmp_name)
-            backup = self.runtime_dir / "config.previous.json"
-            had_previous = self.config_path.is_file()
-            try:
-                candidate.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
-                self._run_test(candidate)
-                if had_previous:
-                    shutil.copy2(self.config_path, backup)
-                self._stop()
-                os.replace(candidate, self.config_path)
-                try:
-                    self._start()
-                    if not self._verify_proxy():
-                        raise ProxyVerificationError("Xray started but proxy end-to-end verification failed")
-                except Exception as activation_error:
-                    self._stop()
-                    if had_previous and backup.is_file():
-                        try:
-                            shutil.copy2(backup, self.config_path)
-                            self._start()
-                            if not self._verify_proxy():
-                                raise RuntimeError("previous Xray config failed proxy verification after rollback")
-                        except Exception as rollback_error:
-                            self._stop()
-                            raise XrayRollbackError(
-                                "new Xray config activation failed "
-                                f"({activation_error}); previous config rollback failed "
-                                f"({rollback_error})"
-                            ) from rollback_error
-                    else:
-                        self.config_path.unlink(missing_ok=True)
-                    raise
-            finally:
-                candidate.unlink(missing_ok=True)
+    def _write_config(self, content: bytes) -> None:
+        """Atomically replace the committed runtime config."""
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix="xray-commit-", suffix=".json", dir=self.runtime_dir)
+        os.close(fd)
+        temporary = Path(tmp_name)
+        try:
+            temporary.write_bytes(content)
+            os.replace(temporary, self.config_path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def _run_test_from_bytes(self, content: bytes) -> None:
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix="xray-test-", suffix=".json", dir=self.runtime_dir)
+        os.close(fd)
+        temporary = Path(tmp_name)
+        try:
+            temporary.write_bytes(content)
+            self._run_test(temporary)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def _prepare_candidate(self, config: dict[str, Any]) -> Path:
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix="xray-candidate-", suffix=".json", dir=self.runtime_dir)
+        os.close(fd)
+        candidate = Path(tmp_name)
+        try:
+            candidate.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+            self._run_test(candidate)
+            return candidate
+        except Exception:
+            candidate.unlink(missing_ok=True)
+            raise
+
+    def _activate_candidate(self, candidate: Path) -> None:
+        """Replace the runtime and verify it; transaction owner handles rollback."""
+        self._stop()
+        os.replace(candidate, self.config_path)
+        self._start()
+        if not self._verify_proxy():
+            raise ProxyVerificationError("Xray started but proxy end-to-end verification failed")
 
     def _restore_snapshot(self, previous: bytes | None) -> None:
-        """Restore and verify the config that was active before a probe/full activation."""
+        """Restore and verify the single pre-transaction runtime snapshot."""
         self._stop()
         if previous is None:
             self.config_path.unlink(missing_ok=True)
             return
-        self.runtime_dir.mkdir(parents=True, exist_ok=True)
-        fd, tmp_name = tempfile.mkstemp(prefix="xray-restore-", suffix=".json", dir=self.runtime_dir)
-        os.close(fd)
-        temporary = Path(tmp_name)
         try:
-            temporary.write_bytes(previous)
-            self._run_test(temporary)
-            os.replace(temporary, self.config_path)
+            self._run_test_from_bytes(previous)
+            self._write_config(previous)
             self._start()
             if not self._verify_proxy():
-                raise RuntimeError("previous Xray config failed proxy verification after final rollback")
+                raise ProxyVerificationError("previous Xray config failed end-to-end verification")
         except Exception as exc:
             self._stop()
-            raise XrayRollbackError(f"could not restore the original runtime config: {exc}") from exc
-        finally:
-            temporary.unlink(missing_ok=True)
+            raise XrayRollbackError(
+                f"could not restore original runtime config "
+                f"(log={self.log_path}): {exc}"
+            ) from exc
 
-    def apply_probe_then_full(self, probe: dict[str, Any], full: dict[str, Any]) -> None:
-        """Verify the first node, then activate full config; failures restore the original runtime."""
+    def apply(self, config: dict[str, Any]) -> None:
+        """Apply one config as a transaction with exactly one rollback attempt."""
         with self._lock:
             previous = self.config_path.read_bytes() if self.config_path.is_file() else None
+            candidate = self._prepare_candidate(config)
+            try:
+                self._activate_candidate(candidate)
+            except Exception as activation_error:
+                self._stop()
+                try:
+                    self._restore_snapshot(previous)
+                except XrayRollbackError as rollback_error:
+                    raise XrayRollbackError(
+                        f"config activation failed ({activation_error}); "
+                        f"single rollback attempt failed ({rollback_error})"
+                    ) from rollback_error
+                raise
+            finally:
+                candidate.unlink(missing_ok=True)
+
+    def apply_probe_then_full(self, probe: dict[str, Any], full: dict[str, Any]) -> None:
+        """Activate probe and full config in one transaction with one final rollback."""
+        with self._lock:
+            previous = self.config_path.read_bytes() if self.config_path.is_file() else None
+            probe_candidate = self._prepare_candidate(probe)
+            try:
+                full_candidate = self._prepare_candidate(full)
+            except Exception:
+                probe_candidate.unlink(missing_ok=True)
+                raise
+
             try:
                 try:
-                    self.apply(probe)
+                    self._activate_candidate(probe_candidate)
                 except ProxyVerificationError as exc:
                     raise ProbeVerificationError(str(exc)) from exc
-                # The probe has passed. The full config is now activated with
-                # all original outbounds and load-balancer rules intact.
+
                 try:
-                    self.apply(full)
+                    self._activate_candidate(full_candidate)
                 except Exception as exc:
                     raise FullActivationError(
                         f"first-node probe passed but full config activation failed: {exc}"
                     ) from exc
-            except Exception:
-                # apply() rolls back to the immediately previous config. That
-                # may be the probe config, so restore the pre-operation snapshot.
-                # Restore the pre-operation runtime before reporting any failure.
+            except Exception as activation_error:
+                self._stop()
                 try:
                     self._restore_snapshot(previous)
-                except XrayRollbackError:
-                    raise
+                except XrayRollbackError as rollback_error:
+                    raise XrayRollbackError(
+                        f"probe/full activation failed ({activation_error}); "
+                        f"single rollback attempt failed ({rollback_error})"
+                    ) from rollback_error
                 raise
+            finally:
+                probe_candidate.unlink(missing_ok=True)
+                full_candidate.unlink(missing_ok=True)
 
     def verify(self) -> bool:
         with self._lock:
