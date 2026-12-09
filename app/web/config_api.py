@@ -176,6 +176,29 @@ def _sync_shared_proxy_fields(source: dict[str, Any], target: dict[str, Any]) ->
         elif isinstance(target_section, dict):
             target_section.pop("serverName", None)
 
+    source_ws = source_stream.get("wsSettings")
+    target_ws = target_stream.get("wsSettings")
+    if isinstance(source_ws, dict):
+        if not isinstance(target_ws, dict):
+            target_ws = {}
+            target_stream["wsSettings"] = target_ws
+        if "path" in source_ws:
+            target_ws["path"] = copy.deepcopy(source_ws["path"])
+        else:
+            target_ws.pop("path", None)
+        server_name = None
+        for section in ("tlsSettings", "realitySettings"):
+            settings = source_stream.get(section)
+            if isinstance(settings, dict) and settings.get("serverName"):
+                server_name = settings["serverName"]
+                break
+        if server_name:
+            target_ws["host"] = copy.deepcopy(server_name)
+        else:
+            target_ws.pop("host", None)
+    elif isinstance(target_ws, dict):
+        target_stream.pop("wsSettings", None)
+
     source_xhttp = source_stream.get("xhttpSettings")
     target_xhttp = target_stream.get("xhttpSettings")
     if isinstance(source_xhttp, dict):
