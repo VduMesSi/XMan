@@ -6,7 +6,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import call, patch
 
-from app.services.xray_process import LocalProxyError, ProbeVerificationError, ProxyVerificationError, XrayProcess
+from app.services.xray_process import (
+    FullActivationError,
+    LocalProxyError,
+    ProbeVerificationError,
+    ProxyVerificationError,
+    XrayProcess,
+)
 
 
 class ProbeThenFullTests(unittest.TestCase):
@@ -45,8 +51,8 @@ class ProbeThenFullTests(unittest.TestCase):
             probe_candidate = Path(directory) / "probe.json"
             full_candidate = Path(directory) / "full.json"
             with patch.object(process, "_prepare_candidate",
-                              side_effect=[probe_candidate, full_candidate]) as prepare, \\
-                 patch.object(process, "_activate_candidate") as activate, \\
+                              side_effect=[probe_candidate, full_candidate]) as prepare, \
+                 patch.object(process, "_activate_candidate") as activate, \
                  patch.object(process, "_restore_snapshot") as restore:
                 process.apply_probe_then_full({"probe": True}, {"full": True})
             self.assertEqual(prepare.call_args_list, [
@@ -63,10 +69,10 @@ class ProbeThenFullTests(unittest.TestCase):
             original = b'{"old": true}'
             process.config_path.write_bytes(original)
             candidates = [Path(directory) / "probe.json", Path(directory) / "full.json"]
-            with patch.object(process, "_prepare_candidate", side_effect=candidates), \\
+            with patch.object(process, "_prepare_candidate", side_effect=candidates), \
                  patch.object(process, "_activate_candidate",
-                              side_effect=ProxyVerificationError("probe failed")), \\
-                 patch.object(process, "_stop"), \\
+                              side_effect=ProxyVerificationError("probe failed")), \
+                 patch.object(process, "_stop"), \
                  patch.object(process, "_restore_snapshot") as restore:
                 with self.assertRaises(ProbeVerificationError):
                     process.apply_probe_then_full({"probe": True}, {"full": True})
@@ -78,10 +84,10 @@ class ProbeThenFullTests(unittest.TestCase):
             original = b'{"old": true}'
             process.config_path.write_bytes(original)
             candidates = [Path(directory) / "probe.json", Path(directory) / "full.json"]
-            with patch.object(process, "_prepare_candidate", side_effect=candidates), \\
+            with patch.object(process, "_prepare_candidate", side_effect=candidates), \
                  patch.object(process, "_activate_candidate",
-                              side_effect=LocalProxyError("HTTP inbound did not start")), \\
-                 patch.object(process, "_stop"), \\
+                              side_effect=LocalProxyError("HTTP inbound did not start")), \
+                 patch.object(process, "_stop"), \
                  patch.object(process, "_restore_snapshot") as restore:
                 with self.assertRaises(LocalProxyError):
                     process.apply_probe_then_full({"probe": True}, {"full": True})
@@ -93,10 +99,10 @@ class ProbeThenFullTests(unittest.TestCase):
             original = b'{"old": true}'
             process.config_path.write_bytes(original)
             candidates = [Path(directory) / "probe.json", Path(directory) / "full.json"]
-            with patch.object(process, "_prepare_candidate", side_effect=candidates), \\
+            with patch.object(process, "_prepare_candidate", side_effect=candidates), \
                  patch.object(process, "_activate_candidate",
-                              side_effect=[None, RuntimeError("full config failed")]), \\
-                 patch.object(process, "_stop"), \\
+                              side_effect=[None, RuntimeError("full config failed")]), \
+                 patch.object(process, "_stop"), \
                  patch.object(process, "_restore_snapshot") as restore:
                 with self.assertRaisesRegex(FullActivationError, "full config failed"):
                     process.apply_probe_then_full({"probe": True}, {"full": True})
