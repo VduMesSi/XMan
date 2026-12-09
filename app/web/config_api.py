@@ -121,6 +121,76 @@ def _split(config: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _sync_shared_proxy_fields(source: dict[str, Any], target: dict[str, Any]) -> None:
+    """Apply Config Manager's shared VLESS/transport fields while retaining node-specific values."""
+    target["protocol"] = source.get("protocol", target.get("protocol"))
+
+    source_settings = source.get("settings")
+    target_settings = target.setdefault("settings", {})
+    if isinstance(source_settings, dict) and isinstance(target_settings, dict):
+        source_is_vnext = isinstance(source_settings.get("vnext"), list) and bool(source_settings["vnext"])
+        target_is_vnext = isinstance(target_settings.get("vnext"), list) and bool(target_settings["vnext"])
+        source_user = (
+            (source_settings["vnext"][0].get("users") or [{}])[0]
+            if source_is_vnext and isinstance(source_settings["vnext"][0], dict)
+            else source_settings
+        )
+        target_users = (
+            [user for server in target_settings["vnext"] if isinstance(server, dict)
+             for user in (server.get("users") or []) if isinstance(user, dict)]
+            if target_is_vnext else [target_settings]
+        )
+        if isinstance(source_user, dict):
+            for user in target_users:
+                for field in ("id", "encryption", "flow"):
+                    if field in source_user:
+                        user[field] = copy.deepcopy(source_user[field])
+                    else:
+                        user.pop(field, None)
+
+    source_stream = source.get("streamSettings")
+    if not isinstance(source_stream, dict):
+        return
+    target_stream = target.setdefault("streamSettings", {})
+    if not isinstance(target_stream, dict):
+        target_stream = {}
+        target["streamSettings"] = target_stream
+
+    for field in ("network", "security"):
+        if field in source_stream:
+            target_stream[field] = copy.deepcopy(source_stream[field])
+        else:
+            target_stream.pop(field, None)
+
+    for section in ("tlsSettings", "realitySettings"):
+        source_section = source_stream.get(section)
+        target_section = target_stream.get(section)
+        if isinstance(source_section, dict):
+            if not isinstance(target_section, dict):
+                target_section = {}
+                target_stream[section] = target_section
+            if "serverName" in source_section:
+                target_section["serverName"] = copy.deepcopy(source_section["serverName"])
+            else:
+                target_section.pop("serverName", None)
+        elif isinstance(target_section, dict):
+            target_section.pop("serverName", None)
+
+    source_xhttp = source_stream.get("xhttpSettings")
+    target_xhttp = target_stream.get("xhttpSettings")
+    if isinstance(source_xhttp, dict):
+        if not isinstance(target_xhttp, dict):
+            target_xhttp = {}
+            target_stream["xhttpSettings"] = target_xhttp
+        for field in ("path", "host", "mode", "extra"):
+            if field in source_xhttp:
+                target_xhttp[field] = copy.deepcopy(source_xhttp[field])
+            else:
+                target_xhttp.pop(field, None)
+    elif isinstance(target_xhttp, dict):
+        target_stream.pop("xhttpSettings", None)
+
+
 def _build(payload: dict[str, Any]) -> dict[str, Any]:
     key = _key(str(payload.get("key", "")))
     other_root = payload.get("other_root", {})
@@ -168,7 +238,13 @@ def _build(payload: dict[str, Any]) -> dict[str, Any]:
         node_tags = [f"proxy-{index}" for index in range(1, 7)]
 
     nodes = []
-    for node, tag in zip(source_nodes, node_tags):
+    for index, (node, tag) in enumerate(zip(source_nodes, node_tags)):
+        if index == 0:
+            # The editable template is authoritative for shared fields on the first node too.
+            # Keep its node-specific address/port as the first node's own connection parameters.
+            node = copy.deepcopy(template)
+        else:
+            _sync_shared_proxy_fields(template, node)
         node["tag"] = tag
         nodes.append(node)
     tags = [x.get("tag") for x in others if isinstance(x.get("tag"), str)]
