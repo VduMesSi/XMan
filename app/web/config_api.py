@@ -233,6 +233,23 @@ def _build(payload: dict[str, Any]) -> dict[str, Any]:
     others = payload.get("other_outbounds", [])
     if not isinstance(others, list) or any(not isinstance(x, dict) for x in others):
         raise HTTPException(status_code=400, detail="other_outbounds 必须是对象数组")
+    # WS Host is intentionally canonicalized from TLS/Reality serverName,
+    # including the first node which is copied directly from the editable template.
+    template_stream = template.get("streamSettings")
+    if isinstance(template_stream, dict):
+        template_ws = template_stream.get("wsSettings")
+        if isinstance(template_ws, dict):
+            server_name = None
+            for section in ("tlsSettings", "realitySettings"):
+                section_settings = template_stream.get(section)
+                if isinstance(section_settings, dict) and section_settings.get("serverName"):
+                    server_name = section_settings["serverName"]
+                    break
+            if server_name:
+                template_ws["host"] = copy.deepcopy(server_name)
+            else:
+                template_ws.pop("host", None)
+
     original_tag = template.get("tag")
     if not isinstance(original_tag, str) or not original_tag:
         raise HTTPException(status_code=400, detail="代理模板必须包含 tag")
