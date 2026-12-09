@@ -60,9 +60,9 @@ textarea{min-height:220px;resize:vertical;line-height:1.5}.small textarea{min-he
 <textarea id="routing" spellcheck="false"></textarea>
 </div>
 <section class="card"><h2>Outbounds · 单节点模板</h2>
-<p class="hint">下方 JSON 保留六个节点各自的 UUID、端口、传输参数等差异；上方可视化字段只编辑第一个节点。</p>
+<p class="hint">下方 JSON 保留六个节点各自的地址、端口及独立参数；上方可视化公共字段（UUID、ServerName、network、security、XHTTP path 等）保存时同步到六个节点。</p>
 <div><label>六节点完整 JSON（高级编辑）</label><textarea id="proxy-nodes" spellcheck="false" style="min-height:280px"></textarea></div>
-<p class="hint">可视化字段编辑第一个节点；六节点 JSON 保留其余节点的独立参数。其他非代理 outbound（如 direct / block）单独保留。保存时按 CF12/CFU 的系列规则生成节点标签。</p>
+<p class="hint">可视化公共字段保存时同步到六个节点；六节点 JSON 保留各节点地址、端口等独立参数。其他非代理 outbound（如 direct / block）单独保留。保存时按 CF12/CFU 的系列规则生成节点标签。</p>
 <div class="grid">
 <div><label>代理 outbound 模板（完整 JSON）</label><textarea id="template" spellcheck="false"></textarea></div>
 <div><label>非代理 outbounds（JSON 数组）</label><textarea id="others" spellcheck="false"></textarea></div>
@@ -223,7 +223,7 @@ async function saveAs(){
  body.overwrite=exists;
  const d=await api("/api/v1/config-editor/files",{method:"POST",body:JSON.stringify(body)});
  loadedKey=d.key;await refreshFiles();$("files").value=loadedKey;
- status("另存成功："+d.filename+"；Dashboard 可发现此配置。","ok");
+ status("另存成功："+d.filename+"；已加入 Config Manager 配置列表。","ok");
 }
 $("files").addEventListener("change",()=>{if(!$("files").value)return;const select=$("files");select.disabled=true;load().catch(e=>status(e.message,"error")).finally(()=>{select.disabled=false;});});
 async function mergeCloudflare(target,button){
