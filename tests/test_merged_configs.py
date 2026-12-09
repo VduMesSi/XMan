@@ -158,8 +158,10 @@ class MergedConfigTests(unittest.TestCase):
             "cfu-5x-1", "cfu-5x-2", "cfu-6x-1",
             "cfu-6x-2", "cfu-7x-1", "cfu-7x-2",
         ])
-        self.assertEqual([item["settings"]["id"] for item in proxies],
-                         [f"uuid-{index}" for index in range(6)])
+        # The template's shared UUID is propagated to all nodes.
+        self.assertEqual([item["settings"]["id"] for item in proxies], ["uuid-0"] * 6)
+        self.assertEqual([item["settings"]["address"] for item in proxies],
+                         ["example.invalid"] * 6)
 
     def test_cf12_and_cfu_domain_groups_are_independent(self) -> None:
         manager = Manager.__new__(Manager)
