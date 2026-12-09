@@ -87,6 +87,36 @@ class ConfigEditorSharedFieldsTests(unittest.TestCase):
                 "extra": {"scMaxEachPostBytes": 987654},
             })
 
+    def test_ws_path_and_host_follow_server_name_on_all_six_nodes(self) -> None:
+        payload = self.payload()
+        template = payload["proxy_template"]
+        stream = template["streamSettings"]
+        stream["network"] = "ws"
+        stream["tlsSettings"] = {"serverName": "ws-sni.example"}
+        stream.pop("realitySettings", None)
+        stream.pop("xhttpSettings", None)
+        stream["wsSettings"] = {"path": "/assist/go", "host": "old-ws-host.example"}
+        built = _build(payload)
+        for proxy in built["outbounds"]:
+            ws = proxy["streamSettings"]["wsSettings"]
+            self.assertEqual(ws["path"], "/assist/go")
+            self.assertEqual(ws["host"], "ws-sni.example")
+            self.assertEqual(proxy["streamSettings"]["tlsSettings"]["serverName"], "ws-sni.example")
+
+    def test_ws_settings_are_created_when_missing_on_other_nodes(self) -> None:
+        payload = self.payload()
+        template = payload["proxy_template"]
+        template["streamSettings"]["wsSettings"] = {
+            "path": "/assist/go", "host": "ws-sni.example"
+        }
+        for node_item in payload["proxy_nodes"]:
+            node_item["streamSettings"].pop("wsSettings", None)
+        built = _build(payload)
+        for proxy in built["outbounds"]:
+            self.assertEqual(proxy["streamSettings"]["wsSettings"], {
+                "path": "/assist/go", "host": "new-sni.example"
+            })
+
     def test_node_specific_connection_and_reality_fields_are_preserved(self) -> None:
         payload = self.payload()
         built = _build(payload)
