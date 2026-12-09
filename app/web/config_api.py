@@ -239,7 +239,11 @@ def _build(payload: dict[str, Any]) -> dict[str, Any]:
 
     nodes = []
     for index, (node, tag) in enumerate(zip(source_nodes, node_tags)):
-        if index:
+        if index == 0:
+            # The editable template is authoritative for shared fields on the first node too.
+            # Keep its node-specific address/port as the first node's own connection parameters.
+            node = copy.deepcopy(template)
+        else:
             _sync_shared_proxy_fields(template, node)
         node["tag"] = tag
         nodes.append(node)
