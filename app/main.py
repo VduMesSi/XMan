@@ -78,7 +78,7 @@ class Manager:
         self.config_dir = config_dir
         self.configs = discover_config_files(config_dir)
         log.info("Discovered %d Xray config(s): %s", len(self.configs), ", ".join(self.configs) or "(none)")
-        self._rotation_lock = threading.Lock()
+        self._rotation_lock = threading.RLock()
         self.health_fail = 0
 
     @staticmethod
@@ -161,27 +161,30 @@ class Manager:
         return self.state.get_pool_selections()[self.pool_group_for_config(config_key)]
 
     def switch_pool(self, config_key: str, family: str) -> dict[str, Any]:
-        self.refresh_configs()
-        if config_key not in self.configs:
-            raise ValueError(f"unknown config: {config_key}")
-        group = self.pool_group_for_config(config_key)
-        allowed = {"cf": ("lax", "fra"), "g": ("jpn", "fra")}
-        if family not in allowed[group]:
-            raise ValueError(f"pool {family!r} is not available for {group.upper()} configs")
-        previous = self.state.get_pool_selections()[group]
-        active_state = self.state.get()
-        if (previous == family and active_state.get("config_key") == config_key
-                and active_state.get("active_family") == family):
-            return {"ok": True, "config": config_key, "family": family,
-                    "unchanged": True, "ip": self.state.get().get("active_ip")}
-        self.state.set_pool_selection(group, family)
-        try:
-            result = self.rotate(family, config_key)
-            result["pool_switched"] = True
-            return result
-        except Exception:
-            self.state.set_pool_selection(group, previous)
-            raise
+        # Serialize the pool selection change, activation, and rollback as one
+        # transaction. RLock allows rotate() to take the same lock internally.
+        with self._rotation_lock:
+            self.refresh_configs()
+            if config_key not in self.configs:
+                raise ValueError(f"unknown config: {config_key}")
+            group = self.pool_group_for_config(config_key)
+            allowed = {"cf": ("lax", "fra"), "g": ("jpn", "fra")}
+            if family not in allowed[group]:
+                raise ValueError(f"pool {family!r} is not available for {group.upper()} configs")
+            previous = self.state.get_pool_selections()[group]
+            active_state = self.state.get()
+            if (previous == family and active_state.get("config_key") == config_key
+                    and active_state.get("active_family") == family):
+                return {"ok": True, "config": config_key, "family": family,
+                        "unchanged": True, "ip": self.state.get().get("active_ip")}
+            self.state.set_pool_selection(group, family)
+            try:
+                result = self.rotate(family, config_key)
+                result["pool_switched"] = True
+                return result
+            except Exception:
+                self.state.set_pool_selection(group, previous)
+                raise
 
     def domains_for(self, config_key: str | None) -> list[str]:
         """Read and validate the optional domain list for the active config key."""
@@ -541,56 +544,58 @@ class Manager:
         }
 
     def activate_config(self, config_key: str) -> dict[str, Any]:
-        self.refresh_configs()
-        if config_key not in self.configs:
-            raise ValueError(f"unknown config: {config_key}")
-        family = self.effective_family(config_key)
-        result = self.rotate(family, config_key)
-        result["config"] = config_key
-        return result
+        """Activate a saved config using the same path for manual and scheduled changes."""
+        with self._rotation_lock:
+            self.refresh_configs()
+            if config_key not in self.configs:
+                raise ValueError(f"unknown config: {config_key}")
+            family = self.effective_family(config_key)
+            result = self.rotate(family, config_key)
+            result["config"] = config_key
+            return result
 
     def activate_midnight_cfu(self) -> dict[str, Any]:
-        """Activate CFU at midnight, falling back from three failed LAX IPs to FRA."""
-        self.refresh_configs()
-        config_key = "cfu"
-        if config_key not in self.configs:
-            raise ValueError("midnight activation requires config_cfu.json")
+        """Schedule CFU activation through the normal config activation path."""
+        with self._rotation_lock:
+            self.refresh_configs()
+            config_key = "cfu"
+            if config_key not in self.configs:
+                raise ValueError("midnight activation requires config_cfu.json")
 
-        previous_pool = self.state.get_pool_selections()["cf"]
-        self.state.set_pool_selection("cf", "lax")
-        try:
+            previous_pool = self.state.get_pool_selections()["cf"]
+            self.state.set_pool_selection("cf", "lax")
             try:
-                result = self.rotate("lax", config_key)
-                result["midnight_activation"] = True
-                return result
-            except RuntimeError as exc:
-                message = str(exc)
-                all_three_lax_failed = (
-                    "rejected: first node " in message
-                    and "failed on 3 distinct IP candidates" in message
-                )
-                if not all_three_lax_failed:
-                    raise
-
-                log.warning(
-                    "Midnight CFU activation: three distinct LAX candidates failed; "
-                    "switching CF pool to FRA and retrying: %s", message
-                )
-                self.state.set_pool_selection("cf", "fra")
                 try:
-                    result = self.rotate("fra", config_key)
+                    # Reuse the exact manual activation path; only the selected
+                    # pool and the scheduled config differ.
+                    result = self.activate_config(config_key)
+                    result["midnight_activation"] = True
+                    return result
+                except RuntimeError as exc:
+                    message = str(exc)
+                    all_three_lax_failed = (
+                        "rejected: first node " in message
+                        and "failed on 3 distinct IP candidates" in message
+                    )
+                    if not all_three_lax_failed:
+                        raise
+
+                    log.warning(
+                        "Midnight CFU activation: three distinct LAX candidates failed; "
+                        "switching CF pool to FRA and retrying: %s", message
+                    )
+                    self.state.set_pool_selection("cf", "fra")
+                    result = self.activate_config(config_key)
                     result["midnight_activation"] = True
                     result["pool_fallback"] = {"from": "lax", "to": "fra"}
                     return result
-                except Exception:
+            except Exception:
+                # Restore the prior pool selection only if the complete
+                # scheduled activation failed. The runtime remains untouched
+                # by this state rollback.
+                if self.state.get_pool_selections()["cf"] != previous_pool:
                     self.state.set_pool_selection("cf", previous_pool)
-                    raise
-        except Exception:
-            # Keep the configured pool selection consistent with the runtime
-            # when the midnight activation cannot be completed.
-            if self.state.get_pool_selections()["cf"] != previous_pool:
-                self.state.set_pool_selection("cf", previous_pool)
-            raise
+                raise
 
     def rotate(self, family: str, config_key: str | None = None,
                rotate_domain: bool = False) -> dict[str, Any]:
@@ -1056,15 +1061,18 @@ async def run_midnight_cfu_once() -> None:
 
     try:
         result = await asyncio.to_thread(manager.activate_midnight_cfu)
-        log.info("Daily midnight CFU activation completed: %s", result)
     except Exception:
+        # A failed activation must remain eligible for another attempt during
+        # the sleep window; do not mark the date as completed.
         log.exception("Daily midnight CFU activation failed; preserving the previous runtime")
-    finally:
-        try:
-            marker.parent.mkdir(parents=True, exist_ok=True)
-            marker.write_text(today, encoding="utf-8")
-        except OSError:
-            log.exception("Could not persist the midnight CFU activation date")
+        return
+
+    log.info("Daily midnight CFU activation completed: %s", result)
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(today, encoding="utf-8")
+    except OSError:
+        log.exception("Could not persist the successful midnight CFU activation date")
 
 
 async def rotation_scheduler() -> None:

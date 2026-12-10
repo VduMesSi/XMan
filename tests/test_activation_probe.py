@@ -91,7 +91,7 @@ class FirstNodeActivationTests(unittest.TestCase):
         manager.pools = FakePools(candidate_count)
         manager.state = FakeState()
         manager.xray = FakeXray(failure_count)
-        manager._rotation_lock = threading.Lock()
+        manager._rotation_lock = threading.RLock()
         manager.wan_alive = lambda *args, **kwargs: True
         return manager
 
