@@ -243,6 +243,14 @@ class XrayProcess:
         )
         os.close(log_fd)
         temporary_log = Path(log_name)
+        log_config = config.get("log")
+        if isinstance(log_config, dict):
+            log_config = dict(log_config)
+            for field in ("access", "error"):
+                current_path = log_config.get(field)
+                if isinstance(current_path, str) and current_path not in ("", "none"):
+                    log_config[field] = str(temporary_log.with_suffix(f".{field}.log"))
+            config["log"] = log_config
         process = None
         log_handle = None
         verified = False

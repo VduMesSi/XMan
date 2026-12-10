@@ -32,7 +32,7 @@ class ProbeThenFullTests(unittest.TestCase):
             def settimeout(self, timeout): pass
             def sendall(self, data): pass
             def recv(self, size):
-                return b"HTTP/1.1 407 Proxy Authentication Required\\r\\n\\r\\n"
+                return b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"
 
         process = XrayProcess.__new__(XrayProcess)
         process.verify_host = "127.0.0.1"
@@ -52,11 +52,11 @@ class ProbeThenFullTests(unittest.TestCase):
             full_candidate = Path(directory) / "full.json"
             events = []
             with patch.object(process, "_prepare_candidate",
-                              side_effect=[probe_candidate, full_candidate]), \\
+                              side_effect=[probe_candidate, full_candidate]), \
                  patch.object(process, "_verify_candidate_in_parallel",
-                              side_effect=lambda path: events.append(("preflight", path))), \\
+                              side_effect=lambda path: events.append(("preflight", path))), \
                  patch.object(process, "_activate_candidate",
-                              side_effect=lambda path: events.append(("activate", path))), \\
+                              side_effect=lambda path: events.append(("activate", path))), \
                  patch.object(process, "_restore_snapshot") as restore:
                 process.apply_probe_then_full({"probe": True}, {"full": True})
 
@@ -73,11 +73,11 @@ class ProbeThenFullTests(unittest.TestCase):
             original = b'{"old": true}'
             process.config_path.write_bytes(original)
             candidates = [Path(directory) / "probe.json", Path(directory) / "full.json"]
-            with patch.object(process, "_prepare_candidate", side_effect=candidates), \\
+            with patch.object(process, "_prepare_candidate", side_effect=candidates), \
                  patch.object(process, "_verify_candidate_in_parallel",
-                              side_effect=ProxyVerificationError("probe failed")), \\
-                 patch.object(process, "_activate_candidate") as activate, \\
-                 patch.object(process, "_stop") as stop, \\
+                              side_effect=ProxyVerificationError("probe failed")), \
+                 patch.object(process, "_activate_candidate") as activate, \
+                 patch.object(process, "_stop") as stop, \
                  patch.object(process, "_restore_snapshot") as restore:
                 with self.assertRaises(ProbeVerificationError):
                     process.apply_probe_then_full({"probe": True}, {"full": True})
@@ -93,10 +93,10 @@ class ProbeThenFullTests(unittest.TestCase):
             original = b'{"old": true}'
             process.config_path.write_bytes(original)
             candidates = [Path(directory) / "probe.json", Path(directory) / "full.json"]
-            with patch.object(process, "_prepare_candidate", side_effect=candidates), \\
+            with patch.object(process, "_prepare_candidate", side_effect=candidates), \
                  patch.object(process, "_verify_candidate_in_parallel",
-                              side_effect=[None, ProxyVerificationError("full failed")]), \\
-                 patch.object(process, "_activate_candidate") as activate, \\
+                              side_effect=[None, ProxyVerificationError("full failed")]), \
+                 patch.object(process, "_activate_candidate") as activate, \
                  patch.object(process, "_restore_snapshot") as restore:
                 with self.assertRaises(FullActivationError):
                     process.apply_probe_then_full({"probe": True}, {"full": True})
@@ -111,10 +111,10 @@ class ProbeThenFullTests(unittest.TestCase):
             original = b'{"old": true}'
             process.config_path.write_bytes(original)
             candidates = [Path(directory) / "probe.json", Path(directory) / "full.json"]
-            with patch.object(process, "_prepare_candidate", side_effect=candidates), \\
+            with patch.object(process, "_prepare_candidate", side_effect=candidates), \
                  patch.object(process, "_verify_candidate_in_parallel",
-                              side_effect=LocalProxyError("temporary inbound did not start")), \\
-                 patch.object(process, "_activate_candidate") as activate, \\
+                              side_effect=LocalProxyError("temporary inbound did not start")), \
+                 patch.object(process, "_activate_candidate") as activate, \
                  patch.object(process, "_restore_snapshot") as restore:
                 with self.assertRaises(LocalProxyError):
                     process.apply_probe_then_full({"probe": True}, {"full": True})
@@ -128,11 +128,11 @@ class ProbeThenFullTests(unittest.TestCase):
             original = b'{"old": true}'
             process.config_path.write_bytes(original)
             candidates = [Path(directory) / "probe.json", Path(directory) / "full.json"]
-            with patch.object(process, "_prepare_candidate", side_effect=candidates), \\
-                 patch.object(process, "_verify_candidate_in_parallel") as preflight, \\
+            with patch.object(process, "_prepare_candidate", side_effect=candidates), \
+                 patch.object(process, "_verify_candidate_in_parallel") as preflight, \
                  patch.object(process, "_activate_candidate",
-                              side_effect=RuntimeError("cutover failed")), \\
-                 patch.object(process, "_stop") as stop, \\
+                              side_effect=RuntimeError("cutover failed")), \
+                 patch.object(process, "_stop") as stop, \
                  patch.object(process, "_restore_snapshot") as restore:
                 with self.assertRaisesRegex(FullActivationError, "final config cutover failed"):
                     process.apply_probe_then_full({"probe": True}, {"full": True})
