@@ -145,16 +145,18 @@ class XrayProcess:
         self.verify_host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
         self.verify_port = port
 
-    def _verify_proxy(self) -> bool:
+    def _verify_proxy(self, host: str | None = None, port: int | None = None) -> bool:
         """Verify real proxied TLS/HTTP through the authenticated HTTP inbound."""
+        verify_host = host or self.verify_host
+        verify_port = port or self.verify_port
         try:
-            with socket.create_connection((self.verify_host, self.verify_port), timeout=2):
+            with socket.create_connection((verify_host, verify_port), timeout=2):
                 pass
         except OSError as exc:
             raise LocalProxyError("Xray HTTP proxy inbound is not listening locally") from exc
         for host in ("www.gstatic.com", "www.google.com"):
             try:
-                with socket.create_connection((self.verify_host, self.verify_port), timeout=2.5) as raw:
+                with socket.create_connection((verify_host, verify_port), timeout=2.5) as raw:
                     raw.settimeout(2.5)
                     auth_header = ""
                     if self.verify_user or self.verify_password:
@@ -193,6 +195,106 @@ class XrayProcess:
             except (OSError, ssl.SSLError, TimeoutError):
                 continue
         return False
+
+    def _verify_candidate_in_parallel(self, candidate: Path) -> None:
+        """Run a candidate beside the live Xray using an isolated temporary HTTP inbound.
+
+        The active process and its listening ports are never touched during this
+        preflight. Only the XMan HTTP inbound is retained so user-defined
+        inbounds cannot collide with the currently active process.
+        """
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
+        config = json.loads(candidate.read_text(encoding="utf-8"))
+        inbounds = config.get("inbounds", [])
+        http_inbound = next(
+            (item for item in inbounds
+             if isinstance(item, dict) and item.get("tag") == "xman-http"),
+            None,
+        )
+        if http_inbound is None:
+            http_inbound = next(
+                (item for item in inbounds
+                 if isinstance(item, dict) and item.get("protocol") == "http"),
+                None,
+            )
+        if http_inbound is None:
+            raise RuntimeError("candidate config has no HTTP proxy inbound for preflight")
+
+        # Reserve an unused loopback port, then let the temporary Xray own it.
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            temporary_port = int(reservation.getsockname()[1])
+
+        http_inbound = dict(http_inbound)
+        http_inbound["listen"] = "127.0.0.1"
+        http_inbound["port"] = temporary_port
+        config["inbounds"] = [http_inbound]
+        # The management API may refer to a separate inbound which is
+        # intentionally excluded from this isolated proxy-only preflight.
+        config.pop("api", None)
+
+        fd, config_name = tempfile.mkstemp(
+            prefix="xray-preflight-", suffix=".json", dir=self.runtime_dir
+        )
+        os.close(fd)
+        temporary_config = Path(config_name)
+        log_fd, log_name = tempfile.mkstemp(
+            prefix="xray-preflight-", suffix=".log", dir=self.runtime_dir
+        )
+        os.close(log_fd)
+        temporary_log = Path(log_name)
+        process = None
+        log_handle = None
+        verified = False
+        try:
+            temporary_config.write_text(
+                json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            self._run_test(temporary_config)
+            log_handle = temporary_log.open("ab", buffering=0)
+            process = subprocess.Popen(
+                [self.binary, "run", "-format", "json", "-config", str(temporary_config)],
+                cwd=str(self.runtime_dir),
+                stdout=log_handle,
+                stderr=subprocess.STDOUT,
+            )
+            deadline = time.monotonic() + 12.0
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    raise LocalProxyError(
+                        f"candidate Xray exited during isolated preflight "
+                        f"(code={process.returncode}); inspect {temporary_log}"
+                    )
+                try:
+                    with socket.create_connection(("127.0.0.1", temporary_port), timeout=0.25):
+                        break
+                except OSError:
+                    time.sleep(0.1)
+            else:
+                raise LocalProxyError(
+                    f"candidate Xray did not open temporary HTTP inbound "
+                    f"127.0.0.1:{temporary_port} within 12 seconds; inspect {temporary_log}"
+                )
+
+            if not self._verify_proxy("127.0.0.1", temporary_port):
+                raise ProxyVerificationError(
+                    f"candidate end-to-end proxy verification failed; inspect {temporary_log}"
+                )
+            verified = True
+        finally:
+            if process is not None and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
+            if log_handle is not None:
+                log_handle.flush()
+                log_handle.close()
+            temporary_config.unlink(missing_ok=True)
+            if verified:
+                temporary_log.unlink(missing_ok=True)
 
     def start_existing(self) -> bool:
         """Restore the last committed runtime config after a container restart."""
@@ -322,7 +424,7 @@ class XrayProcess:
                 candidate.unlink(missing_ok=True)
 
     def apply_probe_then_full(self, probe: dict[str, Any], full: dict[str, Any]) -> None:
-        """Activate probe and full config in one transaction with one final rollback."""
+        """Preflight probe and full configs beside the live process, then cut over once."""
         with self._lock:
             previous = self.config_path.read_bytes() if self.config_path.is_file() else None
             probe_candidate = self._prepare_candidate(probe)
@@ -333,27 +435,36 @@ class XrayProcess:
                 raise
 
             try:
+                # Both candidate processes use a temporary loopback HTTP port.
+                # The current runtime stays alive and keeps serving connections.
                 try:
-                    self._activate_candidate(probe_candidate)
+                    self._verify_candidate_in_parallel(probe_candidate)
                 except ProxyVerificationError as exc:
                     raise ProbeVerificationError(str(exc)) from exc
 
                 try:
-                    self._activate_candidate(full_candidate)
-                except Exception as exc:
+                    self._verify_candidate_in_parallel(full_candidate)
+                except ProxyVerificationError as exc:
                     raise FullActivationError(
-                        f"first-node probe passed but full config activation failed: {exc}"
+                        f"first-node probe passed but full config preflight failed: {exc}"
                     ) from exc
-            except Exception as activation_error:
-                self._stop()
+
+                # Only after both preflights pass do we interrupt the old
+                # process and replace it with the already-tested full config.
                 try:
-                    self._restore_snapshot(previous)
-                except XrayRollbackError as rollback_error:
-                    raise XrayRollbackError(
-                        f"probe/full activation failed ({activation_error}); "
-                        f"single rollback attempt failed ({rollback_error})"
-                    ) from rollback_error
-                raise
+                    self._activate_candidate(full_candidate)
+                except Exception as activation_error:
+                    self._stop()
+                    try:
+                        self._restore_snapshot(previous)
+                    except XrayRollbackError as rollback_error:
+                        raise XrayRollbackError(
+                            f"preflight passed but final activation failed ({activation_error}); "
+                            f"single rollback attempt failed ({rollback_error})"
+                        ) from rollback_error
+                    raise FullActivationError(
+                        f"preflight passed but final config cutover failed: {activation_error}"
+                    ) from activation_error
             finally:
                 probe_candidate.unlink(missing_ok=True)
                 full_candidate.unlink(missing_ok=True)

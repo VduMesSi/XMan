@@ -44,39 +44,66 @@ class ProbeThenFullTests(unittest.TestCase):
             with self.assertRaises(LocalProxyError):
                 process._verify_proxy()
 
-    def test_success_activates_probe_then_full_without_rollback(self):
+    def test_candidates_are_preflighted_before_the_live_process_is_replaced(self):
         with tempfile.TemporaryDirectory() as directory:
             process = self._process(directory)
             process.config_path.write_text('{"old": true}', encoding="utf-8")
             probe_candidate = Path(directory) / "probe.json"
             full_candidate = Path(directory) / "full.json"
+            events = []
             with patch.object(process, "_prepare_candidate",
-                              side_effect=[probe_candidate, full_candidate]) as prepare, \
-                 patch.object(process, "_activate_candidate") as activate, \
+                              side_effect=[probe_candidate, full_candidate]), \\
+                 patch.object(process, "_verify_candidate_in_parallel",
+                              side_effect=lambda path: events.append(("preflight", path))), \\
+                 patch.object(process, "_activate_candidate",
+                              side_effect=lambda path: events.append(("activate", path))), \\
                  patch.object(process, "_restore_snapshot") as restore:
                 process.apply_probe_then_full({"probe": True}, {"full": True})
-            self.assertEqual(prepare.call_args_list, [
-                call({"probe": True}), call({"full": True})
-            ])
-            self.assertEqual(activate.call_args_list, [
-                call(probe_candidate), call(full_candidate)
+
+            self.assertEqual(events, [
+                ("preflight", probe_candidate),
+                ("preflight", full_candidate),
+                ("activate", full_candidate),
             ])
             restore.assert_not_called()
 
-    def test_probe_end_to_end_failure_is_typed_and_rolls_back_once(self):
+    def test_probe_failure_keeps_the_live_runtime_and_does_not_roll_back(self):
         with tempfile.TemporaryDirectory() as directory:
             process = self._process(directory)
             original = b'{"old": true}'
             process.config_path.write_bytes(original)
             candidates = [Path(directory) / "probe.json", Path(directory) / "full.json"]
-            with patch.object(process, "_prepare_candidate", side_effect=candidates), \
-                 patch.object(process, "_activate_candidate",
-                              side_effect=ProxyVerificationError("probe failed")), \
-                 patch.object(process, "_stop"), \
+            with patch.object(process, "_prepare_candidate", side_effect=candidates), \\
+                 patch.object(process, "_verify_candidate_in_parallel",
+                              side_effect=ProxyVerificationError("probe failed")), \\
+                 patch.object(process, "_activate_candidate") as activate, \\
+                 patch.object(process, "_stop") as stop, \\
                  patch.object(process, "_restore_snapshot") as restore:
                 with self.assertRaises(ProbeVerificationError):
                     process.apply_probe_then_full({"probe": True}, {"full": True})
-            restore.assert_called_once_with(original)
+
+            self.assertEqual(process.config_path.read_bytes(), original)
+            activate.assert_not_called()
+            stop.assert_not_called()
+            restore.assert_not_called()
+
+    def test_full_preflight_failure_keeps_the_live_runtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            process = self._process(directory)
+            original = b'{"old": true}'
+            process.config_path.write_bytes(original)
+            candidates = [Path(directory) / "probe.json", Path(directory) / "full.json"]
+            with patch.object(process, "_prepare_candidate", side_effect=candidates), \\
+                 patch.object(process, "_verify_candidate_in_parallel",
+                              side_effect=[None, ProxyVerificationError("full failed")]), \\
+                 patch.object(process, "_activate_candidate") as activate, \\
+                 patch.object(process, "_restore_snapshot") as restore:
+                with self.assertRaises(FullActivationError):
+                    process.apply_probe_then_full({"probe": True}, {"full": True})
+
+            self.assertEqual(process.config_path.read_bytes(), original)
+            activate.assert_not_called()
+            restore.assert_not_called()
 
     def test_local_listener_failure_is_not_misclassified_as_bad_candidate_ip(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -84,28 +111,34 @@ class ProbeThenFullTests(unittest.TestCase):
             original = b'{"old": true}'
             process.config_path.write_bytes(original)
             candidates = [Path(directory) / "probe.json", Path(directory) / "full.json"]
-            with patch.object(process, "_prepare_candidate", side_effect=candidates), \
-                 patch.object(process, "_activate_candidate",
-                              side_effect=LocalProxyError("HTTP inbound did not start")), \
-                 patch.object(process, "_stop"), \
+            with patch.object(process, "_prepare_candidate", side_effect=candidates), \\
+                 patch.object(process, "_verify_candidate_in_parallel",
+                              side_effect=LocalProxyError("temporary inbound did not start")), \\
+                 patch.object(process, "_activate_candidate") as activate, \\
                  patch.object(process, "_restore_snapshot") as restore:
                 with self.assertRaises(LocalProxyError):
                     process.apply_probe_then_full({"probe": True}, {"full": True})
-            restore.assert_called_once_with(original)
 
-    def test_full_activation_failure_rolls_back_original_once(self):
+            activate.assert_not_called()
+            restore.assert_not_called()
+
+    def test_final_cutover_failure_attempts_one_restore(self):
         with tempfile.TemporaryDirectory() as directory:
             process = self._process(directory)
             original = b'{"old": true}'
             process.config_path.write_bytes(original)
             candidates = [Path(directory) / "probe.json", Path(directory) / "full.json"]
-            with patch.object(process, "_prepare_candidate", side_effect=candidates), \
+            with patch.object(process, "_prepare_candidate", side_effect=candidates), \\
+                 patch.object(process, "_verify_candidate_in_parallel") as preflight, \\
                  patch.object(process, "_activate_candidate",
-                              side_effect=[None, RuntimeError("full config failed")]), \
-                 patch.object(process, "_stop"), \
+                              side_effect=RuntimeError("cutover failed")), \\
+                 patch.object(process, "_stop") as stop, \\
                  patch.object(process, "_restore_snapshot") as restore:
-                with self.assertRaisesRegex(FullActivationError, "full config failed"):
+                with self.assertRaisesRegex(FullActivationError, "final config cutover failed"):
                     process.apply_probe_then_full({"probe": True}, {"full": True})
+
+            self.assertEqual(preflight.call_args_list, [call(candidates[0]), call(candidates[1])])
+            stop.assert_called_once_with()
             restore.assert_called_once_with(original)
 
 
