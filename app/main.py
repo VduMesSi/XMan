@@ -543,14 +543,14 @@ class Manager:
             ],
         }
 
-    def activate_config(self, config_key: str) -> dict[str, Any]:
-        """Activate a saved config using the same path for manual and scheduled changes."""
+    def activate_config(self, config_key: str, *, tcp443_only: bool = False) -> dict[str, Any]:
+        """Activate a saved config; scheduled CFU may use TCP/443-only candidate checks."""
         with self._rotation_lock:
             self.refresh_configs()
             if config_key not in self.configs:
                 raise ValueError(f"unknown config: {config_key}")
             family = self.effective_family(config_key)
-            result = self.rotate(family, config_key)
+            result = self.rotate(family, config_key, tcp443_only=tcp443_only)
             result["config"] = config_key
             return result
 
@@ -566,9 +566,8 @@ class Manager:
             self.state.set_pool_selection("cf", "lax")
             try:
                 try:
-                    # Reuse the exact manual activation path; only the selected
-                    # pool and the scheduled config differ.
-                    result = self.activate_config(config_key)
+                    # Midnight CFU requires TCP/443 reachability only.
+                    result = self.activate_config(config_key, tcp443_only=True)
                     result["midnight_activation"] = True
                     return result
                 except RuntimeError as exc:
@@ -585,7 +584,7 @@ class Manager:
                         "switching CF pool to FRA and retrying: %s", message
                     )
                     self.state.set_pool_selection("cf", "fra")
-                    result = self.activate_config(config_key)
+                    result = self.activate_config(config_key, tcp443_only=True)
                     result["midnight_activation"] = True
                     result["pool_fallback"] = {"from": "lax", "to": "fra"}
                     return result
@@ -598,8 +597,8 @@ class Manager:
                 raise
 
     def rotate(self, family: str, config_key: str | None = None,
-               rotate_domain: bool = False) -> dict[str, Any]:
-        """Activate a config by probing only its first proxy node, then enabling all nodes."""
+               rotate_domain: bool = False, *, tcp443_only: bool = False) -> dict[str, Any]:
+        """Activate a config; optionally use TCP/443-only verification for midnight CFU."""
         family = {"ipv60": "lax", "ipv6": "jpn"}.get(family, family)
         if family not in ("lax", "jpn", "fra"):
             raise ValueError("family must be lax, jpn, or fra")
@@ -701,14 +700,19 @@ class Manager:
                     ip_by_tag=ip_by_tag,
                     balancer_tag=balancer_tag, balancer_selector=balancer_selector,
                 )
-                probe = build_probe_config(built, first_tag)
                 first_stream = proxy_items[0].get("streamSettings", {})
                 transport = first_stream.get("network", "unknown") if isinstance(first_stream, dict) else "unknown"
                 xhttp = first_stream.get("xhttpSettings", {}) if isinstance(first_stream, dict) else {}
-                log.info("Probing first outbound only: config=%s node=%s ip=%s attempt=%d/3 transport=%s",
-                         config_key, first_tag, first_ip, attempt_number, transport)
                 try:
-                    self.xray.apply_probe_then_full(probe, built)
+                    if tcp443_only:
+                        log.info("Midnight TCP/443-only activation: config=%s node=%s ip=%s attempt=%d/3",
+                                 config_key, first_tag, first_ip, attempt_number)
+                        self.xray.apply_tcp443_only(built)
+                    else:
+                        probe = build_probe_config(built, first_tag)
+                        log.info("Probing first outbound only: config=%s node=%s ip=%s attempt=%d/3 transport=%s",
+                                 config_key, first_tag, first_ip, attempt_number, transport)
+                        self.xray.apply_probe_then_full(probe, built)
                 except ProbeVerificationError as exc:
                     if not self.wan_alive():
                         raise RuntimeError("WAN unavailable during first-node proxy verification; candidate not penalized") from exc
