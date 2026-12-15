@@ -30,14 +30,17 @@ class MidnightCfuActivationTests(unittest.TestCase):
         manager.configs = {"cfu": ("lax", Path("/tmp/config_cfu.json"))}
         manager.refresh_configs = lambda: None
         manager.rotate = MagicMock(return_value={"ok": True, "ip": "2001:db8::1"})
-        manager.activate_config = MagicMock(
-            side_effect=lambda key, tcp443_only=False: manager.rotate(
+        def activate_config(key, *, tcp443_only=False):
+            result = manager.rotate(
                 manager.state.get_pool_selections()["cf"], key, tcp443_only=tcp443_only
             )
-        )
+            result["config"] = key
+            return result
+
+        manager.activate_config = MagicMock(side_effect=activate_config)
         return manager
 
-    def test_midnight_uses_the_normal_manual_activation_path(self):
+    def test_midnight_uses_tcp443_only_activation_path(self):
         manager = self.make_manager()
         result = manager.activate_midnight_cfu()
 
