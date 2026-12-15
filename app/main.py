@@ -1079,8 +1079,23 @@ async def run_midnight_cfu_once() -> None:
         log.exception("Could not persist the successful midnight CFU activation date")
 
 
+def midnight_cfu_return_pending(now: datetime | None = None) -> bool:
+    """True only while today's scheduled midnight CFU still needs its G1 return."""
+    local_now = now or datetime.now(ROTATION_TIMEZONE)
+    if local_now.tzinfo is None:
+        local_now = local_now.replace(tzinfo=ROTATION_TIMEZONE)
+    local_now = local_now.astimezone(ROTATION_TIMEZONE)
+    today = local_now.date().isoformat()
+    marker = manager.state.path.parent / "midnight-cfu-activation-date"
+    try:
+        activated_date = marker.read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    return activated_date == today and manager.state.get().get("config_key") == "cfu"
+
+
 async def run_morning_g1_once(now: datetime | None = None) -> None:
-    """At/after 08:15, return from midnight CFU to G1 with normal proxy tests."""
+    """At/after 08:15, return from today's scheduled midnight CFU to G1."""
     local_now = now or datetime.now(ROTATION_TIMEZONE)
     if local_now.tzinfo is None:
         local_now = local_now.replace(tzinfo=ROTATION_TIMEZONE)
@@ -1094,12 +1109,9 @@ async def run_morning_g1_once(now: datetime | None = None) -> None:
             return
     except OSError:
         pass
-    if manager.state.get().get("config_key") != "cfu":
-        try:
-            marker.parent.mkdir(parents=True, exist_ok=True)
-            marker.write_text(today, encoding="utf-8")
-        except OSError:
-            log.exception("Could not persist the 08:15 G1 resume date")
+    # Only undo CFU when today's midnight scheduler actually activated it.
+    # A manually selected CFU config during daytime must remain untouched.
+    if not midnight_cfu_return_pending(local_now):
         return
     if "g1" not in manager.configs:
         log.error("08:15 G1 resume skipped: config_g1.json is unavailable")
@@ -1125,8 +1137,8 @@ async def rotation_scheduler() -> None:
         # midnight activation before attempting to restore/bootstrap Xray.
         await run_midnight_cfu_once()
         await run_morning_g1_once()
-        if manager.rotation_window_open() and manager.state.get().get("config_key") == "cfu":
-            log.warning("CFU is still active after 08:15; deferring bootstrap until G1 resume succeeds")
+        if manager.rotation_window_open() and midnight_cfu_return_pending():
+            log.warning("Scheduled midnight CFU is still active after 08:15; deferring bootstrap until G1 resume succeeds")
             await asyncio.sleep(random.uniform(120, 240))
             continue
         # Restore an already-committed Xray config at any hour; bootstrap itself
@@ -1168,6 +1180,10 @@ async def rotation_scheduler() -> None:
         # 00:00 activates CFU even when the service has been running all day.
         await run_midnight_cfu_once()
         await run_morning_g1_once()
+        if manager.rotation_window_open() and midnight_cfu_return_pending():
+            log.warning("Scheduled midnight CFU is still active after 08:15; pausing daytime rotations until G1 resumes")
+            await asyncio.sleep(random.uniform(120, 240))
+            continue
         # Wait only until the nearest deadline, or until an API action changes scheduling state.
         scheduler_wakeup.clear()
         now = time.monotonic()
