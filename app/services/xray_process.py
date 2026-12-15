@@ -196,7 +196,7 @@ class XrayProcess:
                 continue
         return False
 
-    def _verify_candidate_in_parallel(self, candidate: Path) -> None:
+    def _verify_candidate_in_parallel(self, candidate: Path, *, verify_proxy: bool = True) -> None:
         """Run a candidate beside the live Xray using an isolated temporary HTTP inbound.
 
         The active process and its listening ports are never touched during this
@@ -284,10 +284,12 @@ class XrayProcess:
                     f"127.0.0.1:{temporary_port} within 12 seconds; inspect {temporary_log}"
                 )
 
-            if not self._verify_proxy("127.0.0.1", temporary_port):
+            if verify_proxy and not self._verify_proxy("127.0.0.1", temporary_port):
                 raise ProxyVerificationError(
                     f"candidate end-to-end proxy verification failed; inspect {temporary_log}"
                 )
+            # In TCP/443-only mode, syntax, process startup and local inbound
+            # are still verified; no outbound proxy request is sent.
             verified = True
         finally:
             if process is not None and process.poll() is None:
@@ -374,16 +376,16 @@ class XrayProcess:
             candidate.unlink(missing_ok=True)
             raise
 
-    def _activate_candidate(self, candidate: Path) -> None:
-        """Replace the runtime and verify it; transaction owner handles rollback."""
+    def _activate_candidate(self, candidate: Path, *, verify_proxy: bool = True) -> None:
+        """Replace the runtime; optionally skip outbound proxy end-to-end verification."""
         self._stop()
         os.replace(candidate, self.config_path)
         self._start()
-        if not self._verify_proxy():
+        if verify_proxy and not self._verify_proxy():
             raise ProxyVerificationError("Xray started but proxy end-to-end verification failed")
 
-    def _restore_snapshot(self, previous: bytes | None) -> None:
-        """Restore and verify the single pre-transaction runtime snapshot."""
+    def _restore_snapshot(self, previous: bytes | None, *, verify_proxy: bool = True) -> None:
+        """Restore the previous runtime; optionally skip proxy end-to-end verification."""
         self._stop()
         if previous is None:
             self.config_path.unlink(missing_ok=True)
@@ -392,7 +394,7 @@ class XrayProcess:
             self._run_test_from_bytes(previous)
             self._write_config(previous)
             self._start()
-            if not self._verify_proxy():
+            if verify_proxy and not self._verify_proxy():
                 raise ProxyVerificationError("previous Xray config failed end-to-end verification")
         except Exception as exc:
             proc = self.process
@@ -428,6 +430,32 @@ class XrayProcess:
                         f"single rollback attempt failed ({rollback_error})"
                     ) from rollback_error
                 raise
+            finally:
+                candidate.unlink(missing_ok=True)
+
+    def apply_tcp443_only(self, config: dict[str, Any]) -> None:
+        """Activate without outbound proxy checks after external TCP/443 selection."""
+        with self._lock:
+            previous = self.config_path.read_bytes() if self.config_path.is_file() else None
+            candidate = self._prepare_candidate(config)
+            try:
+                # Keep current runtime alive while the full candidate is syntax
+                # tested, started in isolation, and its local inbound is checked.
+                self._verify_candidate_in_parallel(candidate, verify_proxy=False)
+                try:
+                    self._activate_candidate(candidate, verify_proxy=False)
+                except Exception as activation_error:
+                    self._stop()
+                    try:
+                        self._restore_snapshot(previous, verify_proxy=False)
+                    except XrayRollbackError as rollback_error:
+                        raise XrayRollbackError(
+                            f"TCP/443-only cutover failed ({activation_error}); "
+                            f"single rollback attempt failed ({rollback_error})"
+                        ) from rollback_error
+                    raise RuntimeError(
+                        f"TCP/443-only cutover failed; previous runtime restored: {activation_error}"
+                    ) from activation_error
             finally:
                 candidate.unlink(missing_ok=True)
 

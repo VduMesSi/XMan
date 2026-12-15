@@ -44,6 +44,34 @@ class ProbeThenFullTests(unittest.TestCase):
             with self.assertRaises(LocalProxyError):
                 process._verify_proxy()
 
+    def test_tcp443_only_activation_skips_proxy_e2e_and_uses_local_preflight(self):
+        with tempfile.TemporaryDirectory() as directory:
+            process = self._process(directory)
+            candidate = Path(directory) / "candidate.json"
+            with patch.object(process, "_prepare_candidate", return_value=candidate), \
+                 patch.object(process, "_verify_candidate_in_parallel") as preflight, \
+                 patch.object(process, "_activate_candidate") as activate:
+                process.apply_tcp443_only({"full": True})
+            preflight.assert_called_once_with(candidate, verify_proxy=False)
+            activate.assert_called_once_with(candidate, verify_proxy=False)
+
+    def test_tcp443_only_preflight_failure_keeps_live_config_and_skips_cutover(self):
+        with tempfile.TemporaryDirectory() as directory:
+            process = self._process(directory)
+            original = b'{"old": true}'
+            process.config_path.write_bytes(original)
+            candidate = Path(directory) / "candidate.json"
+            with patch.object(process, "_prepare_candidate", return_value=candidate), \
+                 patch.object(process, "_verify_candidate_in_parallel",
+                              side_effect=LocalProxyError("candidate local inbound failed")), \
+                 patch.object(process, "_activate_candidate") as activate, \
+                 patch.object(process, "_restore_snapshot") as restore:
+                with self.assertRaisesRegex(LocalProxyError, "candidate local inbound failed"):
+                    process.apply_tcp443_only({"full": True})
+            self.assertEqual(process.config_path.read_bytes(), original)
+            activate.assert_not_called()
+            restore.assert_not_called()
+
     def test_candidates_are_preflighted_before_the_live_process_is_replaced(self):
         with tempfile.TemporaryDirectory() as directory:
             process = self._process(directory)

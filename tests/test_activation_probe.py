@@ -59,7 +59,11 @@ class FakeXray:
         self.failure_count = failure_count
         self.full_failure_calls = set()
         self.calls = []
+        self.tcp443_calls = []
         self.config_path = Path("/tmp/xray-probe-test-config.json")
+
+    def apply_tcp443_only(self, full):
+        self.tcp443_calls.append(full)
 
     def apply_probe_then_full(self, probe, full):
         self.calls.append((probe, full))
@@ -94,6 +98,18 @@ class FirstNodeActivationTests(unittest.TestCase):
         manager._rotation_lock = threading.RLock()
         manager.wan_alive = lambda *args, **kwargs: True
         return manager
+
+    def test_tcp443_only_mode_uses_tcp_precheck_and_skips_proxy_probe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = self.make_manager(directory, candidate_count=10, failure_count=0)
+            with patch("app.main.socket.create_connection", return_value=MagicMock()):
+                result = manager.rotate("jpn", "g1", tcp443_only=True)
+            self.assertTrue(result["ok"])
+            self.assertEqual(len(manager.xray.tcp443_calls), 1)
+            self.assertEqual(manager.xray.calls, [])
+            nodes = [item for item in manager.xray.tcp443_calls[0]["outbounds"]
+                     if item.get("protocol") == "vless"]
+            self.assertEqual([item["tag"] for item in nodes], ["node-a", "node-b"])
 
     def test_only_first_node_is_probed_and_three_distinct_ips_reject_config(self):
         with tempfile.TemporaryDirectory() as directory:
