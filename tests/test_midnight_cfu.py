@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import tempfile
 import threading
 import unittest
 from datetime import datetime
@@ -108,7 +109,7 @@ class MidnightCfuActivationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "proxy verification failed"):
             manager.activate_midnight_cfu()
 
-        manager.rotate.assert_called_once_with("lax", "cfu")
+        manager.rotate.assert_called_once_with("lax", "cfu", tcp443_only=True)
         self.assertEqual(manager.state.get_pool_selections()["cf"], "fra")
 
 
