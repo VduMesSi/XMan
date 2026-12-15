@@ -78,6 +78,9 @@ class MidnightCfuActivationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             scheduled = ScheduledManager(directory)
             morning = datetime(2026, 12, 15, 8, 15, tzinfo=ROTATION_TIMEZONE)
+            (Path(directory) / "midnight-cfu-activation-date").write_text(
+                "2026-12-15", encoding="utf-8"
+            )
             with patch("app.main.manager", scheduled):
                 asyncio.run(run_morning_g1_once(morning))
                 asyncio.run(run_morning_g1_once(morning))
@@ -93,6 +96,24 @@ class MidnightCfuActivationTests(unittest.TestCase):
                 self.path = Path(directory) / "runtime.json"
             def get(self):
                 return {"config_key": "g1"}
+        class ScheduledManager:
+            def __init__(self, directory):
+                self.state = State(directory)
+                self.configs = {"cfu": None, "g1": None}
+                self.activate_config = MagicMock()
+        with tempfile.TemporaryDirectory() as directory:
+            scheduled = ScheduledManager(directory)
+            morning = datetime(2026, 12, 15, 8, 15, tzinfo=ROTATION_TIMEZONE)
+            with patch("app.main.manager", scheduled):
+                asyncio.run(run_morning_g1_once(morning))
+            scheduled.activate_config.assert_not_called()
+
+    def test_manual_daytime_cfu_is_not_replaced_by_scheduled_g1_resume(self):
+        class State:
+            def __init__(self, directory):
+                self.path = Path(directory) / "runtime.json"
+            def get(self):
+                return {"config_key": "cfu"}
         class ScheduledManager:
             def __init__(self, directory):
                 self.state = State(directory)
