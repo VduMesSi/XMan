@@ -288,8 +288,9 @@ class XrayProcess:
                 raise ProxyVerificationError(
                     f"candidate end-to-end proxy verification failed; inspect {temporary_log}"
                 )
-            # When verify_proxy is false, syntax, process startup and the local
-            # HTTP inbound are still verified; no outbound proxy request is sent.
+            # In TCP/443-only mode, syntax, process startup and local inbound
+            # are still verified; no outbound proxy request is sent.
+            verified = True
         finally:
             if process is not None and process.poll() is None:
                 process.terminate()
